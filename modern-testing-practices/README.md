@@ -21,6 +21,22 @@ Mỗi khái niệm có cùng một khung: **Là gì**, **Giải quyết vấn đ
 
 Quy ước cấp độ (Nhận định): **Junior** là biết khái niệm và làm được khi có hướng dẫn; **Mid** là tự áp dụng trong dự án; **Senior** là chọn cách tiếp cận cho cả đội và giải thích được đánh đổi.
 
+## Loại kiểm thử và kỹ thuật kiểm thử
+
+Hai cách chia hay bị lẫn với nhau. **Loại kiểm thử** chia theo đặc tính chất lượng hay đối tượng được kiểm: chức năng, bảo mật, hiệu năng, dữ liệu. **Kỹ thuật kiểm thử** là cách làm cụ thể, dùng được bên trong một hay nhiều loại.
+
+| Cách chia | Ví dụ |
+|---|---|
+| Loại kiểm thử (đặc tính chất lượng, đối tượng) | Chức năng web và API, bảo mật, hiệu năng, cơ sở dữ liệu |
+| Kỹ thuật kiểm thử | Contract testing, fuzzing, property-based testing, pairwise, mutation testing |
+
+Ví dụ với hai kỹ thuật API nâng cao:
+
+- **Contract testing (Pact)** là một kỹ thuật của **kiểm thử tích hợp** (integration testing) giữa các dịch vụ. Nó vẫn kiểm chức năng của API, chỉ hẹp vào câu hỏi "hai bên còn khớp hợp đồng không". Đi kèm thường có một phần resilience (ví dụ bằng Toxiproxy), cũng thuộc tích hợp, ở khía cạnh chịu lỗi. Chi tiết ở mục 14, 15, 28.
+- **Fuzzing và property-based testing** là kỹ thuật **sinh dữ liệu test tự động**. Áp vào API thì vừa kiểm chức năng (lệch đặc tả) vừa kiểm độ bền, tức có chạm sang bảo mật (input xấu làm sập server). Chi tiết ở mục 11, 17.
+
+Vì vậy, nếu kiểm thử chức năng web và API là phần cơ bản, thì contract testing và fuzzing là hai nhánh **API nâng cao**, không phải một loại kiểm thử ngang hàng với bảo mật hay hiệu năng.
+
 ## Bảng tóm tắt
 
 Cột "Mức phổ biến trong ngành" và "Cấp độ kỳ vọng" là nhận định của tác giả.
