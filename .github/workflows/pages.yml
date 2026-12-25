@@ -1,11 +1,16 @@
 # Sinh trang học từ ghi chú markdown và đưa lên GitHub Pages.
 # Cần bật Pages với nguồn "GitHub Actions" (Settings > Pages) trước khi job deploy chạy được.
+# Khu "Luyện thi ISTQB" chỉ lấy nội dung từ nhánh main của repo công khai MyHanhYuuki/istqb-study: nội dung chứng chỉ
+# lên trang sau khi chủ repo duyệt và merge PR. Thiếu thư mục chứng chỉ thì bỏ qua chứng chỉ đó; lấy không được gì thì
+# trang vẫn sinh, chỉ không có khu ISTQB. Đề thi thử không đọc được thì build dừng (không để đề bị bỏ qua lặng lẽ).
 name: Trang học
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: "17 1 * * *"   # mỗi ngày: lấy nội dung ISTQB mới (repo istqb-study không tự kích hoạt workflow này)
 
 permissions:
   contents: read
@@ -21,13 +26,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Thư mục bắt đầu bằng dấu chấm: generator không coi là thư mục chủ đề của trang chính.
+      - name: Nội dung ISTQB, nhánh main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+        with:
+          repository: MyHanhYuuki/istqb-study
+          ref: main
+          path: .istqb/main
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Tự kiểm generator (tương phản màu, markdown)
+      - name: Tự kiểm generator (tương phản màu, markdown, bộ đọc đề ISTQB)
         run: python scripts/build_site.py --selftest
-      - name: Sinh trang (kiểm checksum Mermaid và dữ liệu cá nhân)
-        run: python scripts/build_site.py
+      - name: Sinh trang (kiểm checksum Mermaid và dữ liệu cá nhân, cả nội dung ISTQB)
+        run: |
+          args=()
+          if [ -d .istqb/main ]; then args+=(--istqb .istqb/main); fi
+          echo "nguồn ISTQB: ${args[*]:-(không có)}"
+          set -o pipefail
+          python scripts/build_site.py "${args[@]}" 2>&1 | tee build.log
+          if grep -q "bỏ đề" build.log; then echo "::error::có đề thi thử ISTQB không đọc được, xem build.log"; exit 1; fi
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site

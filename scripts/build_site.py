@@ -30,7 +30,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from urllib.parse import quote, unquote
+from html.parser import HTMLParser
+from urllib.parse import quote, unquote, urlparse
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_NOTES = HERE.parent
@@ -106,6 +107,8 @@ class Ctx:
         self.missing = missing if missing is not None else []     # ảnh trỏ tới file không có
         self.headings: list[tuple[int, str, str]] = []
         self.used: set[str] = set()
+        self.bilingual = False    # mục ISTQB: dòng EN kết thúc bằng <br> + dòng VI in nghiêng thành cặp song ngữ
+        self.ext_ok = None        # mục ISTQB: hàm lọc link ngoài (chỉ giữ link istqb.org); None = giữ mọi link
 
     def resolve(self, path: str) -> str:
         """Đường dẫn tương đối trong file -> đường dẫn tính từ gốc repo (không đi ra ngoài repo)."""
@@ -168,12 +171,16 @@ def inline(text: str, ctx: Ctx, stash: list[str] | None = None) -> str:
         return INLINE_TOKEN.format(len(stash) - 1)
 
     text = re.sub(r"`([^`]+)`", lambda m: keep(f"<code>{esc(m.group(1))}</code>"), text)
+    if ctx.bilingual:  # nội dung ISTQB dùng <br> để xuống dòng (ô bảng, cặp song ngữ lẻ)
+        text = re.sub(r"<br\s*/?>", lambda m: keep("<br>"), text)
     if "<img" in text:  # bỏ thẻ bọc ảnh kiểu <p align="center"> để chỉ còn ảnh
         text = re.sub(r"</?(?:p|div|center|figure|picture)\b[^>]*>|<br\s*/?>", " ", text)
 
     def link(m: re.Match) -> str:
         label, url = m.group(1), m.group(2).strip()
         href, ext = ctx.href(url)
+        if ext and ctx.ext_ok and not ctx.ext_ok(href):  # link ngoài không được phép: giữ chữ, bỏ link
+            return keep(f'<span class="xl">{inline(label, ctx, stash)}</span>')
         if not href:
             return keep(f'<span class="dead" title="Bài này chưa có">{inline(label, ctx, stash)}</span>')
         attrs = ' rel="noopener" target="_blank"' if ext else ""
@@ -194,7 +201,8 @@ def inline(text: str, ctx: Ctx, stash: list[str] | None = None) -> str:
         (re.search(r'src="([^"]+)"', m.group(0)) or re.match("()", "")).group(1) or "about:"), text)
     text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", link, text)
     text = re.sub(r"(?<![\"'=(])\bhttps?://[^\s<>)]+[^\s<>).,;:*]",
-                  lambda m: keep(f'<a href="{esc(m.group(0))}" rel="noopener" target="_blank">{esc(m.group(0))}</a>'), text)
+                  lambda m: keep(f'<a href="{esc(m.group(0))}" rel="noopener" target="_blank">{esc(m.group(0))}</a>'
+                                 if not ctx.ext_ok or ctx.ext_ok(m.group(0)) else f'<span class="xl">{esc(m.group(0))}</span>'), text)
     text = esc(text)
     text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
     text = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", text)
@@ -239,7 +247,8 @@ def render_blocks(lines: list[str], ctx: Ctx) -> str:
 
     def flush() -> None:
         if para:
-            out.append(f"<p>{inline(' '.join(s.strip() for s in para), ctx)}</p>")
+            bi = iq_bi(para, ctx) if ctx.bilingual else None
+            out.append(f'<p class="bi">{bi}</p>' if bi else f"<p>{inline(' '.join(s.strip() for s in para), ctx)}</p>")
             para.clear()
 
     while i < n:
@@ -1331,11 +1340,11 @@ var QLP=(function(){
  function qmap(m,known,sk){var out=Object.create(null);if(m===undefined)return out;if(!isObj(m))fail('danh sách câu không đúng dạng');var ks=Object.keys(m);if(ks.length>MAXIDS)fail('quá nhiều mục');
   ks.forEach(function(k){var v=m[k];if(!ok(k,known)||!Array.isArray(v)||v.length>MAXQ){sk.n++;return;}var ns=[];
    v.forEach(function(n){if(typeof n==='number'&&n%1===0&&n>=0&&n<1000&&ns.indexOf(n)<0)ns.push(n);else sk.n++;});if(ns.length)out[k]=ns.sort(function(a,b){return a-b;});});return out;}
- function validate(o,known){if(!isObj(o))fail('dữ liệu không phải đối tượng');if(o.v!==1)fail('phiên bản dữ liệu không hỗ trợ');
+ /*IQF*/function validate(o,known){if(!isObj(o))fail('dữ liệu không phải đối tượng');if(o.v!==1)fail('phiên bản dữ liệu không hỗ trợ');
   if(own(o,'app')&&o.app!=='qa-learning-notes')fail('file không phải tiến độ của trang này');
   var sk={n:0},r=ids(o.r,known,sk),w=qmap(o.w,known,sk),k=qmap(o.k,known,sk);
   Object.keys(w).forEach(function(id){if(k[id]){k[id]=k[id].filter(function(n){return w[id].indexOf(n)<0;});if(!k[id].length)delete k[id];}});
-  return {r:r,w:w,k:k,skipped:sk.n};}
+  /*IQV*/return {r:r,w:w,k:k,skipped:sk.n/*IQR*/};}
  function parseJSON(t){if(typeof t!=='string')fail('dữ liệu không đúng dạng');if(t.length>MAXJSON)fail('dữ liệu quá lớn');try{return JSON.parse(t);}catch(e){return fail('dữ liệu hỏng, không đọc được');}}
  function b64e(b){var s='';for(var i=0;i<b.length;i+=0x8000)s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
  function b64d(s){var b;try{b=atob(s.replace(/-/g,'+').replace(/_/g,'/'));}catch(e){fail('mã hỏng');}var u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
@@ -1351,10 +1360,10 @@ var QLP=(function(){
    if(typeof DecompressionStream==='undefined')fail('trình duyệt này không giải nén được mã, hãy dùng file JSON');
    return pipe(raw,new DecompressionStream('deflate-raw'),MAXJSON).catch(function(e){if(e&&e.ql)throw e;fail('mã hỏng, không giải nén được');});})
   .then(function(b){var t;try{t=new TextDecoder('utf-8',{fatal:true}).decode(b);}catch(e){fail('mã hỏng');}return validate(parseJSON(t),known);});}
- function encode(d){var b=new TextEncoder().encode(JSON.stringify({v:1,r:d.r,w:d.w,k:d.k}));
+ function encode(d){var b=new TextEncoder().encode(JSON.stringify({v:1,r:d.r,w:d.w,k:d.k/*IQE*/}));
   if(typeof CompressionStream==='undefined')return Promise.resolve('QL0.'+b64e(b));
   return pipe(b,new CompressionStream('deflate-raw'),0).then(function(z){return 'QL1.'+b64e(z);});}
- return {validate:validate,parseJSON:parseJSON,decode:decode,encode:encode};
+ return {validate:validate,parseJSON:parseJSON,decode:decode,encode:encode/*IQP*/};
 })();
 /*ENDPARSE*/
 /* thông báo nổi */
@@ -1598,17 +1607,17 @@ $('#fabtop').addEventListener('click',function(){window.scrollTo({top:0,behavior
 var imp=$('#impdlg'),pending=null,xmsg=$('#x-msg');
 function nQ(m){return Object.keys(m).reduce(function(s,k){return s+m[k].length;},0);}
 function exportData(){var w={},k={};Object.keys(grades.w).forEach(function(i){if(known[i])w[i]=grades.w[i];});Object.keys(grades.k).forEach(function(i){if(known[i])k[i]=grades.k[i];});
- return {r:Object.keys(readSet).filter(function(i){return known[i];}).sort(),w:w,k:k};}
+ return {r:Object.keys(readSet).filter(function(i){return known[i];}).sort(),w:w,k:k/*IQX*/};}
 function impErr(e){var m='Không nhập được: '+(e&&e.ql?e.message:'dữ liệu không hợp lệ')+'.';toast(m,true);if(xmsg)xmsg.textContent=m;}
 function askImport(d){pending=d;var curR=nRead(),curW=nQ(grades.w);
  $('#impdlg-d').textContent='Dữ liệu nhập có '+d.r.length+' bài đã đọc và '+nQ(d.w)+' câu cần ôn'+(nQ(d.k)?', '+nQ(d.k)+' câu tự chấm đúng':'')+'. Máy này đang có '+curR+' bài đã đọc và '+curW+' câu cần ôn.'
-  +(d.skipped?' Bỏ qua '+d.skipped+' mục không khớp bài nào trên trang.':'')+' "Gộp" giữ cả hai; "Thay thế" chỉ giữ dữ liệu nhập.';
+  +(d.skipped?' Bỏ qua '+d.skipped+' mục không khớp bài nào trên trang.':'')/*IQA*/+' "Gộp" giữ cả hai; "Thay thế" chỉ giữ dữ liệu nhập.';
  imp.showModal();}
 function doImport(replace){var d=pending;pending=null;imp.close();if(!d)return;var oldR=Object.keys(readSet),oldG=JSON.stringify(grades);
  if(replace){readSet={};grades={w:{},k:{}};}
  d.r.forEach(function(i){readSet[i]=1;});['w','k'].forEach(function(g){Object.keys(d[g]).forEach(function(lid){d[g][lid].forEach(function(n){putGrade(lid,n,g);});});});
  if(!(saveRead()&&saveGrades())){readSet={};oldR.forEach(function(i){readSet[i]=1;});grades=JSON.parse(oldG);saveRead();saveGrades();live.textContent=FAIL;toast(FAIL,true);if(xmsg)xmsg.textContent=FAIL;}
- else{var m='Đã nhập tiến độ ('+(replace?'thay thế':'gộp')+'): '+readTxt()+', '+nQ(grades.w)+' câu cần ôn.';toast(m);live.textContent=m;if(xmsg)xmsg.textContent=m;}
+ else{/*IQI*/var m='Đã nhập tiến độ ('+(replace?'thay thế':'gộp')+'): '+readTxt()+', '+nQ(grades.w)+' câu cần ôn.';toast(m);live.textContent=m;if(xmsg)xmsg.textContent=m;}
  paintRead();apply();paintReview();if(cur&&cur.dataset.topic)paintGrades(cur,cur.id.slice(2));}
 $('#imp-merge').addEventListener('click',function(){doImport(false);});$('#imp-replace').addEventListener('click',function(){doImport(true);});
 imp.addEventListener('close',function(){pending=null;});
@@ -1619,7 +1628,7 @@ var xfer=$('#xfer');if(xfer){xfer.hidden=false;
  $('#x-make').addEventListener('click',function(){QLP.encode(exportData()).then(function(code){var link=location.href.split('#')[0]+'#import='+code;$('#x-link').value=link;$('#x-code').value=code;$('#x-out').hidden=false;
   xmsg.textContent='Đã tạo link ('+link.length+' ký tự) cho '+exportData().r.length+' bài đã đọc và '+nQ(grades.w)+' câu cần ôn. Mở link này trên máy kia.';}).catch(function(){xmsg.textContent='Không tạo được mã trên trình duyệt này; hãy dùng file JSON.';});});
  $('#x-copylink').addEventListener('click',function(){copy($('#x-link'),this);});$('#x-copycode').addEventListener('click',function(){copy($('#x-code'),this);});
- $('#x-file').addEventListener('click',function(){var d=exportData(),day=new Date().toISOString().slice(0,10),blob=new Blob([JSON.stringify({app:'qa-learning-notes',v:1,exported:day,r:d.r,w:d.w,k:d.k},null,1)],{type:'application/json'}),a=D.createElement('a');
+ $('#x-file').addEventListener('click',function(){var d=exportData(),day=new Date().toISOString().slice(0,10),blob=new Blob([JSON.stringify({app:'qa-learning-notes',v:1,exported:day,r:d.r,w:d.w,k:d.k/*IQE*/},null,1)],{type:'application/json'}),a=D.createElement('a');
   a.href=URL.createObjectURL(blob);a.download='qa-learning-notes-tien-do-'+day+'.json';D.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1000);xmsg.textContent='Đã tải file tiến độ ('+d.r.length+' bài đã đọc).';});
  $('#x-go').addEventListener('click',function(){importCode($('#x-in').value);});
  $('#x-in').addEventListener('keydown',function(e){if(e.key==='Enter')importCode(this.value);});
@@ -1632,7 +1641,7 @@ function route(){var raw=location.hash.slice(1);
  if(raw.indexOf('import=')===0){history.replaceState(null,'',location.pathname+location.search);importCode(raw.slice(7));raw='';}
  var h='';try{h=decodeURIComponent(raw);}catch(e){h=raw;}var lid=h.split('--')[0],v=views[lid],nf=$('#notfound');
  if(cur)cur.classList.remove('on');
- if(!v){cur=null;heads=[];links=[];R.classList.remove('reading');
+ /*IQ-ROUTE*/if(!v){cur=null;heads=[];links=[];R.classList.remove('reading');
   var miss=!!h&&!D.getElementById(h);nf.hidden=!miss;
   if(miss){D.title='Không tìm thấy bài · '+$('#home h1').textContent;q.value=h.replace(/[-.]+/g,' ').replace(/\s+/g,' ').trim();onQ();nf.hidden=false;window.scrollTo({top:0,behavior:'instant'});}
   else{D.title=$('#home h1').textContent;if(q.value.trim())window.scrollTo({top:0,behavior:'instant'});}
@@ -1654,11 +1663,357 @@ function setPager(lid){var pg=$('.pager',views[lid]);if(!pg)return;var S=seqFor(
  info.hidden=!S.filt;info.textContent=S.filt?'Bài trước và bài sau theo bộ lọc chip đang bật: bài '+(k+1)+'/'+vis.length+'. Bấm "Bỏ mọi bộ lọc" ở trang chủ để đi theo thứ tự thường.':'';
  pg.textContent='';var lab=S.path?['← Bài trước trong lộ trình','Tiếp theo trong lộ trình →']:['← Bài trước','Bài sau →'];
  [k-1,k+1].forEach(function(x,i){var c=vis[x];if(!c){pg.appendChild(el('span'));return;}var a=el('a');a.href='#'+c.id;a.appendChild(el('span','meta',lab[i]));a.appendChild(D.createTextNode(c.title));if(i)a.style.textAlign='right';pg.appendChild(a);});}
-window.addEventListener('hashchange',route);
+/*IQ*/window.addEventListener('hashchange',route);
 paintRead();apply();paintReview();route();
 })();
-""".replace("/*MM*/", json.dumps(MM_VARS, ensure_ascii=False, separators=(",", ":"))).replace(
+"""
+JS = JS.replace("/*MM*/", json.dumps(MM_VARS, ensure_ascii=False, separators=(",", ":"))).replace(
     "/*CONF*/", json.dumps(CONFETTI))
+IQ_MARKS = {
+    "/*IQF*/": lambda: JS_IQV, "/*IQV*/": lambda: "var iq=own(o,'iq')?iqv(o.iq,sk):null;", "/*IQR*/": lambda: ",iq:iq",
+    "/*IQE*/": lambda: ",iq:d.iq", "/*IQP*/": lambda: ",iqv:iqv", "/*IQX*/": lambda: ",iq:IQ.exp()",
+    "/*IQA*/": lambda: "+(d.iq&&IQ.count(d.iq)?' Kèm '+IQ.count(d.iq)+' mục tiến độ ISTQB (bài đã đọc, câu luyện, lượt thi thử); \"Thay thế\" thay luôn phần ISTQB.':'')",
+    "/*IQI*/": lambda: "if(d.iq&&!IQ.imp(d.iq,replace)){live.textContent=FAIL;toast(FAIL,true);}",
+    "/*IQ-ROUTE*/": lambda: "if(IQ.route(lid,h)){cur=null;heads=[];links=[];R.classList.remove('reading');nf.hidden=true;return;}",
+}
+
+
+def page_js(manifest: dict | None) -> str:
+    """JS của trang. Không có ISTQB: xóa mọi chỗ đánh dấu, JS giống hệt bản trước khi có mục ISTQB."""
+    out = JS
+    for mark, fn in IQ_MARKS.items():
+        out = out.replace(mark, fn() if manifest else "")
+    out = out.replace("/*IQ*/", JS_IQ.replace("/*IQM*/", json.dumps(manifest, ensure_ascii=False, separators=(",", ":")))
+                      if manifest else "")
+    return out
+
+
+def iq_css() -> str:
+    """CSS riêng của khu ISTQB: chỉ đưa vào trang khi build có --istqb."""
+    light, dark = [], []
+    for _f, (cid, _c, _n, lt, dk) in IQ_CERTS.items():
+        light.append(f'[data-topic="istqb-{cid}"]{{--tc:{lt[0]};--tt:{lt[1]};--tb:{lt[2]}}}')
+        dark.append(f'[data-topic="istqb-{cid}"]{{--tc:{dk[0]};--tt:{dk[1]};--tb:{dk[2]}}}')
+    d = "".join(dark)
+    return (f":root{{{_vars(IQ_LIGHT)};--serif:ui-serif,Cambria,\"Noto Serif\",\"Times New Roman\",serif}}"
+            f":root[data-theme=dark]{{{_vars(IQ_DARK)}}}@media (prefers-color-scheme:dark){{:root:not([data-theme=light]){{{_vars(IQ_DARK)}}}}}"
+            + "".join(light) + d.replace("[data-topic", ":root[data-theme=dark] [data-topic")
+            + "@media (prefers-color-scheme:dark){" + d.replace("[data-topic", ":root:not([data-theme=light]) [data-topic") + "}"
+            + CSS_IQ)
+
+
+CSS_IQ = r"""
+/* ISTQB: khu riêng, tím giấy chứng nhận + vàng con dấu */
+html.iq .wrap{grid-template-columns:minmax(0,1fr)}html.iq aside.filters,html.iq #home,html.iq .lesson-view{display:none!important}
+html.iq .nav#iqnav{background:var(--card);border-color:var(--iq)}
+.iqbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1rem;margin:0 0 1rem;padding:.5rem .8rem;background:var(--iqbg);border:1px solid var(--iqline);border-radius:16px}
+.iqcrumb{font-size:.88rem;font-weight:600;color:var(--fg)}.iqcrumb a{color:var(--iq)}
+.iqlang{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem;border:0;margin:0;padding:0;min-width:0}
+.iqlang legend{float:left;display:flex;align-items:center;gap:.3rem;font-size:.85rem;font-weight:700;color:var(--iq);margin-right:.35rem;padding:0}
+.iqlang label{position:relative;display:inline-flex;cursor:pointer}
+.iqlang input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.iqlang span{font-size:.85rem;font-weight:650;padding:.3rem .8rem;min-height:2.2rem;display:inline-flex;align-items:center;border:1.5px solid var(--ctl);border-radius:999px;background:var(--card);color:var(--fg)}
+.iqlang input:checked+span{background:var(--iq);border-color:var(--iq);color:var(--card)}
+.iqlang input:checked+span::before{content:"✓";margin-right:.3rem}
+.iqlang input:focus-visible+span{outline:3px solid var(--focus);outline-offset:2px}
+/* song ngữ: EN trên, VI dưới (màu dịu, nhãn VI); nút chọn ngôn ngữ ẩn một bên, đoạn chưa song ngữ luôn hiện */
+.bi>.en,.bi>.vi,.bi>.tx,.iqo .ot>span{display:block}
+.vi{color:var(--vi);margin-top:.12rem}
+.vt{display:inline-block;font:700 .64rem/1.45 var(--font);letter-spacing:.06em;color:var(--iq);background:var(--iqbg);border:1px solid var(--iqline);border-radius:5px;padding:0 .3rem;margin-right:.4rem;vertical-align:.12em}
+html[data-iql=en] .iqv .vi{display:none}html[data-iql=vi] .iqv .en{display:none}html[data-iql=vi] .iqv .vi{color:var(--fg);margin-top:0}
+.xl{border-bottom:1px dotted var(--mut)}
+/* khung kinh nghiệm: tách hẳn khỏi nội dung syllabus */
+.co-xp{--x:var(--goldfg);--xb:var(--goldbg);background:repeating-linear-gradient(135deg,var(--goldbg) 0 14px,var(--card) 14px 15px);border:2px dashed var(--gold);border-left-width:6px}
+.co-xp .co-t{flex-wrap:wrap}
+.xptag{font-size:.72rem;letter-spacing:.02em;text-transform:none;font-weight:750;color:var(--goldfg);background:var(--card);border:1px solid var(--gold);border-radius:999px;padding:0 .5rem}
+/* trang chủ ISTQB */
+.iqhero{position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(9rem,12.5rem) 1fr;gap:1.4rem;align-items:center;background:radial-gradient(circle at 0 0,var(--iqbg) 0,transparent 60%),radial-gradient(circle at 100% 100%,var(--hero1) 0,transparent 55%),var(--card);border:1px solid var(--iqline);border-radius:24px;padding:1.5rem 1.7rem;margin-bottom:1.4rem}
+.iqhero::after{content:"";position:absolute;inset:.45rem;border:1.5px dashed var(--iqline);border-radius:19px;pointer-events:none}
+.iqart{width:100%;height:auto;display:block}
+.iqkick{display:flex;align-items:center;gap:.4rem;margin:0 0 .25rem;font-weight:750;color:var(--iq);text-transform:uppercase;letter-spacing:.06em;font-size:.8rem}
+.iqhero h1{margin:0 0 .45rem;font:700 2rem/1.2 var(--serif);letter-spacing:-.01em}.iqhero .lead{margin:0;max-width:62ch}
+.iqcerts{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(17rem,100%),1fr));gap:1rem}
+.iqcert{position:relative;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:1.15rem 1.15rem 1rem;box-shadow:inset 0 0 0 5px var(--card),inset 0 0 0 6.5px var(--tb),0 4px 16px rgba(var(--sh),.1);transition:transform .18s,box-shadow .18s}
+.iqcert:hover{transform:translateY(-3px);box-shadow:inset 0 0 0 5px var(--card),inset 0 0 0 6.5px var(--tc),0 12px 26px rgba(var(--sh),.2)}
+.iqcert h2{margin:0 3rem .4rem 0;font-size:1rem;line-height:1.3}
+.iqcert h2 a{display:flex;flex-direction:column;gap:.15rem;color:var(--fg);text-decoration:none}
+.iqcert h2 a::after{content:"";position:absolute;inset:0;border-radius:18px}
+.iqcert h2 a:focus-visible{outline:none}.iqcert:has(h2 a:focus-visible){outline:3px solid var(--focus);outline-offset:3px}
+.iqcode{font:700 1.45rem/1.2 var(--serif);color:var(--tc)}.iqname{font-size:.9rem;font-weight:600;color:var(--mut)}
+.iqseal{display:inline-grid;place-items:center;width:2.7rem;height:2.7rem;flex:none;border-radius:50%;background:var(--goldbg);color:var(--goldfg);box-shadow:0 0 0 3px var(--card),0 0 0 4.5px var(--gold)}
+.iqcert>.iqseal{position:absolute;right:1rem;top:1rem}.iqseal .i{width:1.55rem;height:1.55rem}
+.iqfacts{list-style:none;margin:.45rem 0;padding:0;display:flex;flex-wrap:wrap;gap:.3rem}
+.iqfacts li{font-size:.8rem;font-weight:650;background:var(--tt);color:var(--fg);border-radius:999px;padding:.12rem .6rem}
+.iqmeta{margin:.2rem 0 0;font-size:.85rem;color:var(--mut)}
+.iqprog{margin:.5rem 0 0;font-size:.86rem;font-weight:650;color:var(--fg)}
+.iqcert .iqprog{margin-top:auto;padding-top:.5rem;border-top:1.5px dashed var(--line)}
+.iqsrc{margin-top:1.4rem}
+a.iqpromo{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.9rem;text-decoration:none;color:var(--fg);background:linear-gradient(110deg,var(--iqbg),var(--card) 75%);border:1.5px solid var(--iqline);border-radius:20px;padding:.9rem 1.1rem;margin:0 0 1.3rem;box-shadow:inset 0 0 0 4px var(--card),inset 0 0 0 5.5px var(--iqline);transition:transform .18s}
+a.iqpromo:hover{transform:translateY(-2px)}
+.iqpt .k{display:block;font-size:.76rem;font-weight:750;text-transform:uppercase;letter-spacing:.06em;color:var(--iq)}
+.iqpt strong{display:block;font:700 1.18rem/1.3 var(--serif)}.iqpt .meta{display:block}
+.iqpromo .go{display:grid;place-items:center;width:2.6rem;height:2.6rem;border-radius:50%;background:var(--card);color:var(--iq);box-shadow:0 2px 8px rgba(var(--sh),.12)}
+html.searching .iqpromo,html.filtering .iqpromo{display:none}
+/* trang chứng chỉ */
+.iqcertv h1,.iqlesson h1,.iqexam h1{font-family:var(--serif)}.iqcertv .lhead h1{margin:.2rem 0 .5rem;font-size:2rem;position:relative;z-index:1}
+.iqoff,.iqcertv .lhead .iqprog{position:relative;z-index:1;margin:.45rem 0 0;font-size:.88rem}
+.iqfact{color:var(--fg);background:var(--card)}
+.iqchap{background:var(--card);border:1px solid var(--line);border-radius:16px;margin:0 0 1rem}
+.iqchap>summary{cursor:pointer;padding:.7rem 1rem;font-weight:700;border-radius:16px}
+.iqchap ol{list-style:none;margin:0;padding:0 1rem 1rem;display:grid;gap:.35rem}
+.iqchap li{display:flex;align-items:center;gap:.6rem}.iqchap .meta{margin-left:auto;white-space:nowrap}
+.iqfilters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.5rem 1.4rem;margin:0 0 .4rem}.iqfilters .fg{margin:0}
+.iqchip{display:inline-flex;align-items:center;gap:.32rem;font:inherit;font-size:.85rem;border:1.5px solid var(--line);background:var(--card);color:var(--fg);border-radius:999px;padding:.22rem .7rem .22rem .55rem;cursor:pointer;min-height:2rem}
+.iqchip:hover{border-color:var(--tb)}.iqchip .ck{display:none;color:var(--tc)}
+.iqchip[aria-pressed=true]{background:var(--tt);border-color:var(--tc);font-weight:650}.iqchip[aria-pressed=true] .ck{display:inline}
+.iqchip .c{font-size:.74rem;font-weight:650;color:var(--mut);background:var(--neubg);border-radius:999px;padding:0 .4rem}
+.iqchip[aria-pressed=true] .c{background:var(--card);color:var(--fg)}
+.iqcnt{font-size:.88rem;color:var(--mut);margin:.3rem 0 .7rem}
+a.iqcard{position:relative;display:flex;flex-direction:column;gap:.4rem;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:1rem .95rem .85rem;color:var(--fg);text-decoration:none;box-shadow:inset 0 5px 0 var(--tb),0 2px 10px rgba(var(--sh),.12);transition:transform .18s,box-shadow .18s}
+a.iqcard:hover{transform:translateY(-4px);box-shadow:inset 0 5px 0 var(--tb),0 12px 26px rgba(var(--sh),.22)}
+a.iqcard h3{font-size:1rem;margin:0;line-height:1.38}a.iqcard p{margin:0;font-size:.87rem;color:var(--mut);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+a.iqcard.read{background:var(--card2)}a.iqcard .rd{position:absolute;top:.8rem;right:.65rem}
+.iqk-ly-thuyet{color:var(--iq);background:var(--iqbg)}.iqk-luyen-tap{color:var(--ok);background:var(--okbg)}
+.iqk-de-thi-thu,.iqbest,.iqsel{color:var(--goldfg);background:var(--goldbg)}.iqk-on-nhanh{color:var(--neu);background:var(--neubg)}
+.iqwrong>summary>.i:first-child{color:var(--bad)}.iqwlist{margin:0;padding-left:1.4rem;display:grid;gap:.35rem}.iqwlist .meta{display:block;font-size:.8rem}
+.iqtoc{display:none;background:var(--card);border:1px solid var(--line);border-radius:14px;margin:0 0 1rem}
+.iqtoc>summary{cursor:pointer;display:flex;align-items:center;gap:.4rem;padding:.6rem .9rem;font-weight:700}
+.iqtoc ul{margin:0;padding:0 1rem .8rem 2rem;font-size:.92rem}.iqtoc li.l3{margin-left:1rem}
+.iqscore{margin:0 0 1rem;padding:.5rem .9rem;background:var(--iqbg);border:1px solid var(--iqline);border-radius:14px;font-size:.9rem;font-weight:650;color:var(--fg)}
+.iqread{display:inline-flex;align-items:center;gap:.45rem;font:inherit;font-size:.95rem;font-weight:700;border:2px solid var(--acc);background:var(--acc);color:var(--accfg);border-radius:999px;padding:.45rem 1.1rem;cursor:pointer}
+.iqread[aria-pressed=true]{color:var(--acc);background:var(--accbg)}
+.iqpager .r{text-align:right}
+/* câu trắc nghiệm */
+fieldset.iqq{border:1.5px solid var(--line);border-radius:18px;background:var(--card);padding:.85rem 1.05rem 1rem;margin:1.1rem 0;box-shadow:5px 5px 0 var(--tt);min-width:0;scroll-margin-top:7rem}
+.iqq-h{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;padding:0;font-weight:700;font-size:.95rem}
+.iqq-h .qn{flex:none;display:inline-grid;place-items:center;width:1.9rem;height:1.9rem;border-radius:10px;background:var(--tt);color:var(--tc);font-weight:800}
+.iqq-meta{display:inline-flex;gap:.4rem}
+.iqq-stem>:first-child{margin-top:.5rem}.iqq-stem p,.iqq-tail p{margin:.5rem 0}
+.iqq-opts{display:grid;gap:.45rem;margin:.65rem 0}
+.iqo{display:flex;align-items:flex-start;gap:.6rem;border:1.5px solid var(--ctl);border-radius:14px;padding:.55rem .8rem;cursor:pointer;background:var(--card);line-height:1.55;transition:border-color .15s,background-color .15s}
+.iqo:hover{border-color:var(--iq)}.iqo:has(input:checked){border-color:var(--iq);background:var(--iqbg);box-shadow:inset 3px 0 0 var(--iq)}
+.iqo input{flex:none;width:1.15rem;height:1.15rem;margin:.22rem 0 0;accent-color:var(--iq);cursor:pointer}
+.iqo .ol{flex:none;font-weight:800;color:var(--fg);min-width:1rem}.iqo .ot{flex:1;min-width:0}
+.iqo:has(input:disabled){cursor:default}.iqo input:disabled{cursor:default}
+.iqo.ok,.iqo.ok:has(input:checked){border-color:var(--ok);background:var(--okbg);box-shadow:inset 3px 0 0 var(--ok)}
+.iqo.bad,.iqo.bad:has(input:checked){border-color:var(--bad);background:var(--badbg);box-shadow:inset 3px 0 0 var(--bad)}
+.iqo .mk{flex:none;align-self:center;margin-left:.4rem;font-size:.8rem;font-weight:750;white-space:nowrap}.iqo.ok .mk{color:var(--ok)}.iqo.bad .mk{color:var(--bad)}
+.iqq-act{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.4rem}.btn:disabled{opacity:.55;cursor:not-allowed}
+.iqq-fb{margin-top:.8rem;border-top:1.5px dashed var(--line);padding-top:.7rem}
+.iqq-v{font-weight:750;margin:0 0 .4rem}.iqq-fb.ok .iqq-v{color:var(--ok)}.iqq-fb.bad .iqq-v{color:var(--bad)}
+.iqq-ext{font-size:.78rem;font-weight:750;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:.3rem 0 .2rem}
+/* thi thử */
+.iqx-intro{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:1rem 1.2rem;margin:0 0 1rem}
+.iqx-time{border:1px solid var(--line);border-radius:14px;margin:.8rem 0;padding:.4rem .9rem .7rem}.iqx-time legend{font-weight:700;padding:0 .3rem}
+.iqx-time label{display:flex;gap:.5rem;align-items:center;margin:.35rem 0;cursor:pointer}.iqx-time input{accent-color:var(--iq);width:1.1rem;height:1.1rem}
+.iqx-hist{margin-top:1rem}.iqx-hist h2{font-size:1.1rem;margin:0 0 .4rem;border:0;padding:0}
+.iqx-hist li{margin:.25rem 0}.iqx-hist button{margin-left:.4rem}
+.iqx-bar{position:sticky;top:4.1rem;z-index:12;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;background:var(--iqbg);border:1.5px solid var(--iqline);border-radius:16px;padding:.55rem .9rem;margin:0 0 .8rem;box-shadow:0 6px 18px rgba(var(--sh),.12)}
+.iqx-tw{display:inline-flex;align-items:center;gap:.4rem;font-weight:700;color:var(--iq)}
+.iqx-timer{font:800 1.25rem/1 var(--mono);color:var(--fg);font-variant-numeric:tabular-nums}
+.iqx-bar.low .iqx-timer,.iqx-bar.low .iqx-tl{color:var(--bad)}
+.iqx-count{font-size:.9rem;font-weight:650;color:var(--fg);margin-right:auto}
+.iqx-nav{display:flex;flex-wrap:wrap;gap:.3rem;margin:0 0 1rem}
+.iqx-nav a{display:inline-grid;place-items:center;min-width:2.3rem;height:2.3rem;padding:0 .2rem;border-radius:10px;border:1.5px solid var(--ctl);color:var(--fg);text-decoration:none;font-size:.85rem;font-weight:700;background:var(--card)}
+.iqx-nav a.done{background:var(--iqbg);border-color:var(--iq);color:var(--iq)}
+.iqx-nav a.ok{background:var(--okbg);border-color:var(--ok);color:var(--ok)}.iqx-nav a.bad{background:var(--badbg);border-color:var(--bad);color:var(--bad)}
+.iqx-nav a.ok::after{content:"✓";font-size:.7rem}.iqx-nav a.bad::after{content:"✗";font-size:.7rem}
+.iqres{border:2px solid var(--ok);background:var(--okbg);border-radius:20px;padding:1rem 1.3rem;margin:0 0 1.2rem}
+.iqres.fail{border-color:var(--bad);background:var(--badbg)}
+.iqres h2{margin:0 0 .3rem;padding:0;border:0;font:700 1.45rem/1.3 var(--serif);color:var(--ok)}.iqres.fail h2{color:var(--bad)}
+.iqres .big{font:800 2.3rem/1.1 var(--font);margin:.1rem 0;color:var(--fg)}.iqres p{margin:.25rem 0;color:var(--fg)}
+.iqres+h3,.iqrest h3{font-size:1.1rem;margin:1.2rem 0 .3rem}
+.iqhb{display:inline-block;vertical-align:middle;width:6rem;height:.5rem;border-radius:999px;background:var(--neubg);overflow:hidden;margin-left:.4rem}.iqhb>span{display:block;height:100%;background:var(--tc)}
+.iqrv{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
+.iqexam.review .iqq-fb{display:block}
+@media (max-width:1179px){.iqtoc{display:block}.iqlesson>span,.iqexam>span{display:none}}
+@media (max-width:800px){
+ .iqhero{grid-template-columns:1fr;padding:1.1rem}.iqart{max-width:9rem}.iqhero h1{font-size:1.55rem}
+ .iqx-bar{top:0}.iqbar{padding:.5rem .6rem}
+ a.iqpromo{grid-template-columns:auto 1fr}.iqpromo .go{display:none}
+}
+@media print{.iqbar,.iqx-bar,.iqx-nav,.iqq-act,.iqread{display:none!important}}
+"""
+
+JS_IQ = r"""
+/* ISTQB: khu học riêng. Tiến độ ở ql-istqb, lượt thi đang làm ở ql-istqb-run, ngôn ngữ ở ql-istqb-lang;
+   không đọc, không ghi ql-read / ql-grade. Nội dung bài tải từ istqb/<chứng chỉ>.js (cây JSON, dựng bằng createElement) */
+var IQ=(function(){
+ var M=/*IQM*/,SK='ql-istqb',RK='ql-istqb-run',LK='ql-istqb-lang',SVG='http://www.w3.org/2000/svg';
+ var bar=$('#iqbar'),docv=$('#iqv-doc'),nav=$('#iqnav'),shown=null,docId='',loading={},tick=0,RUN=null,said={};
+ var S={r:{},p:{},x:{}};
+ function fromData(d){var r={};(d.r||[]).forEach(function(i){r[i]=1;});return {r:r,p:d.p||{},x:d.x||{}};}
+ try{S=fromData(QLP.iqv(QLP.parseJSON(store.get(SK)||'{}'),{n:0}));}catch(e){}
+ try{RUN=JSON.parse(store.get(RK)||'null');if(!RUN||typeof RUN.e!=='string'||!M.exams[RUN.e]||typeof RUN.dl!=='number')RUN=null;else if(!RUN.a||typeof RUN.a!=='object')RUN.a={};}catch(e){RUN=null;}
+ function exp(){return {r:Object.keys(S.r).sort(),p:S.p,x:S.x};}
+ function save(){return store.set(SK,JSON.stringify(exp()));}
+ function saveRun(){if(RUN)store.set(RK,JSON.stringify(RUN));else{try{localStorage.removeItem(RK);}catch(e){}}}
+ function say(t){live.textContent='';setTimeout(function(){live.textContent=t;},30);}
+ function count(d){var n=(d.r||[]).length+Object.keys(d.p||{}).length;Object.keys(d.x||{}).forEach(function(k){n+=d.x[k].length;});return n;}
+ function imp(d,replace){var old=JSON.stringify(exp());if(replace)S={r:{},p:{},x:{}};
+  (d.r||[]).forEach(function(i){S.r[i]=1;});Object.keys(d.p||{}).forEach(function(k){S.p[k]=d.p[k];});
+  Object.keys(d.x||{}).forEach(function(k){var a=(S.x[k]||[]).slice(),seen={};a.forEach(function(t){seen[t.d+'|'+t.s]=1;});d.x[k].forEach(function(t){if(!seen[t.d+'|'+t.s])a.push(t);});a.sort(function(p,q){return p.d<q.d?-1:1;});S.x[k]=a.slice(-20);});
+  if(!save()){S=fromData(JSON.parse(old));return false;}paintAll();return true;}
+ /* ngôn ngữ câu hỏi */
+ function setLang(v){if(['both','en','vi'].indexOf(v)<0)v='both';if(v==='both')R.removeAttribute('data-iql');else R.setAttribute('data-iql',v);$$('input[name=iql]').forEach(function(i){i.checked=i.value===v;});}
+ setLang(store.get(LK)||'both');
+ $$('input[name=iql]').forEach(function(i){i.addEventListener('change',function(){if(i.checked){store.set(LK,i.value);setLang(i.value);say('Câu hỏi hiện: '+i.nextElementSibling.textContent+'.');}});});
+ /* dựng nội dung từ cây JSON: chỉ createElement / createTextNode, bỏ mọi thuộc tính on* */
+ function mk(n,svg){if(typeof n==='string')return D.createTextNode(n);var t=n[0],s=svg||t==='svg',e=s?D.createElementNS(SVG,t):D.createElement(t),a=n[1];
+  if(a)Object.keys(a).forEach(function(k){if(/^on/i.test(k)||/^\s*(javascript|data|vbscript):/i.test(a[k])&&(k==='href'||k==='src'))return;e.setAttribute(k==='viewbox'?'viewBox':k,a[k]);});
+  for(var i=2;i<n.length;i++)e.appendChild(mk(n[i],s));return e;}
+ function load(id,cb){var d=window.IQD&&window.IQD[id];if(d){cb(d);return;}if(loading[id]){loading[id].push(cb);return;}loading[id]=[cb];var s=D.createElement('script');s.src=M.items[id].f;
+  s.onload=function(){var q=loading[id]||[],dd=window.IQD&&window.IQD[id];loading[id]=null;if(dd)q.forEach(function(f){f(dd);});else loadFail();};s.onerror=function(){loading[id]=null;loadFail();};D.head.appendChild(s);}
+ function loadFail(){docv.textContent='';var b=el('div','empty-state');b.appendChild(el('p',null,'Không tải được nội dung ISTQB.'));b.appendChild(el('p','meta','Kiểm tra kết nối, hoặc giữ nguyên thư mục site/ cùng thư mục istqb/ bên trong rồi tải lại trang.'));docv.appendChild(b);}
+ /* thống kê và tô tiến độ */
+ /* Mermaid đo kích thước khi vẽ: chỉ vẽ sơ đồ đang hiện (đề thi lúc bắt đầu / xem lại, giải thích lúc mở) */
+ function drawVis(root){draw($$('pre.mermaid:not([data-done])',root).filter(function(p){return p.offsetParent!==null;}));}
+ function certOf(id){var m=/^istqb-([a-z0-9-]+?)\./.exec(id);return m?m[1]:'';}
+ function stats(c){var ls=Object.keys(M.items).filter(function(i){return M.items[i].c===c&&M.items[i].k!=='de-thi-thu';}),rd=ls.filter(function(i){return S.r[i];}).length,pa=0,pk=0,ex=0,best=null;
+  Object.keys(S.p).forEach(function(q){if(certOf(q)===c&&M.items[q.replace(/\.q\d+$/,'')]){pa++;if(S.p[q][1])pk++;}});
+  Object.keys(M.exams).forEach(function(e){if(M.exams[e].c!==c)return;var a=S.x[e]||[];if(a.length)ex++;a.forEach(function(t){var r=t.s/t.m;if(!best||r>best.r)best={r:r,t:t};});});
+  return {ls:ls.length,rd:rd,pa:pa,pk:pk,ex:ex,best:best};}
+ function progText(c){var s=stats(c),p=[];if(!s.rd&&!s.pa&&!s.ex)return 'Chưa bắt đầu · '+s.ls+' bài';p.push('Đã đọc '+s.rd+'/'+s.ls+' bài');if(s.pa)p.push('luyện đúng '+s.pk+'/'+s.pa+' câu');
+  if(s.best)p.push('thi thử tốt nhất '+s.best.t.s+'/'+s.best.t.m+(s.best.t.ok?' (đỗ)':' (chưa đỗ)'));return p.join(' · ');}
+ function paintAll(){$$('.iqprog[data-cert]').forEach(function(p){p.textContent=progText(p.dataset.cert);});
+  $$('a.iqcard').forEach(function(a){var id=a.dataset.id,r=!!S.r[id],b=$('.rd',a),bb=$('.iqbest',a),at=S.x[id];a.classList.toggle('read',r);if(b)b.hidden=!r;
+   if(bb){if(at&&at.length){var t=at[at.length-1];bb.hidden=false;bb.textContent='Lần gần nhất '+t.s+'/'+t.m+(t.ok?' · đỗ':'');}else bb.hidden=true;}});
+  $$('.iqcertv').forEach(function(v){paintWrong(v.dataset.cert,v);});}
+ function paintWrong(c,v){var box=$('.iqwrong',v),ol=$('.iqwlist',v),items=[];if(!box)return;ol.textContent='';
+  Object.keys(S.p).forEach(function(q){var lid=q.replace(/\.q\d+$/,''),it=M.items[lid];if(certOf(q)!==c||!it||S.p[q][1])return;items.push([lid+'--'+q.slice(lid.length+1),'Câu '+S.p[q][2]+' (luyện tập)',it.t]);});
+  Object.keys(M.exams).forEach(function(e){if(M.exams[e].c!==c)return;var a=S.x[e];if(!a||!a.length)return;var t=a[a.length-1];
+   if(t.w)items.push([e,'Lượt thi gần nhất sai '+t.w+'/'+t.n+' câu, mở đề để xem lại',M.items[e].t]);});
+  items.forEach(function(x){var li=el('li'),a=el('a',null,x[1]);a.href='#'+x[0];li.appendChild(a);li.appendChild(el('span','meta',x[2]));ol.appendChild(li);});
+  box.hidden=!items.length;var sm=$('summary',box),rc=$('.rc',sm);if(!rc){rc=el('span','rc');sm.insertBefore(rc,$('.chev',sm));}rc.textContent=items.length+' mục';}
+ /* bộ lọc trang chứng chỉ */
+ function initCert(v){if(v.dataset.init)return;v.dataset.init='1';var sel={ch:[],k:[],kind:[]},cards=$$('a.iqcard',v);
+  function has(list,x){return (' '+list+' ').indexOf(' '+x+' ')>=0;}
+  function filt(){var n=0;cards.forEach(function(a){var d=a.dataset,ok=(!sel.ch.length||sel.ch.some(function(x){return has(d.ch,x);}))&&(!sel.k.length||sel.k.some(function(x){return has(d.k,x);}))&&(!sel.kind.length||sel.kind.indexOf(d.kind)>=0);a.hidden=!ok;if(ok)n++;});
+   $('.iqcnt',v).textContent='Hiển thị '+n+'/'+cards.length+' mục'+(sel.ch.length+sel.k.length+sel.kind.length?' theo bộ lọc':'');$('.iqnone',v).hidden=n>0;}
+  $$('.iqchip',v).forEach(function(b){b.addEventListener('click',function(){var a=sel[b.dataset.g],i=a.indexOf(b.dataset.v);if(i>=0)a.splice(i,1);else a.push(b.dataset.v);b.setAttribute('aria-pressed',i<0);filt();});});
+  $('.iqreset',v).addEventListener('click',function(){sel={ch:[],k:[],kind:[]};$$('.iqchip',v).forEach(function(b){b.setAttribute('aria-pressed','false');});filt();});filt();}
+ /* câu luyện: chọn, bấm Kiểm tra, hiện đúng/sai và giải thích song ngữ; lưu ql-istqb.p */
+ function picked(fs){return $$('input:checked',fs).map(function(i){return i.value;}).sort();}
+ function limit(fs,i){var n=+fs.dataset.sel;if(n>1&&i.checked&&picked(fs).length>n){i.checked=false;say('Câu này chọn đúng '+n+' đáp án. Bỏ một lựa chọn trước khi chọn thêm.');}}
+ function mark(fs,c,showEx){var ans=fs.dataset.ans.split(','),ch=c?c.split(','):[],ok=c===fs.dataset.ans;
+  $$('label.iqo',fs).forEach(function(l){var i=$('input',l),v=i.value,isA=ans.indexOf(v)>=0,isC=ch.indexOf(v)>=0,m=$('.mk',l);i.checked=isC;i.disabled=true;l.classList.toggle('ok',isA);l.classList.toggle('bad',isC&&!isA);
+   if(m)m.remove();if(isA||isC)l.appendChild(el('span','mk',isA?(isC?'✓ Đúng, bạn chọn':'✓ Đáp án đúng'):'✗ Bạn chọn'));});
+  var fb=$('.iqq-fb',fs);fb.hidden=!showEx;fb.classList.toggle('ok',ok);fb.classList.toggle('bad',!ok);
+  $('.iqq-v',fb).textContent=ok?'Đúng rồi!':(ch.length?'Chưa đúng.':'Bỏ trống.')+' Đáp án đúng: '+ans.join(', ')+'.';var mt=$('.iqq-meta',fs);if(mt)mt.hidden=false;return ok;}
+ function unmark(fs){$$('label.iqo',fs).forEach(function(l){var i=$('input',l),m=$('.mk',l);i.checked=false;i.disabled=false;l.classList.remove('ok','bad');if(m)m.remove();});$('.iqq-fb',fs).hidden=true;}
+ function initPractice(fs,lid){var chk=$('.iqq-check',fs),redo=$('.iqq-redo',fs),n=+fs.dataset.sel,q=fs.dataset.q;
+  $$('input',fs).forEach(function(i){i.addEventListener('change',function(){limit(fs,i);chk.disabled=picked(fs).length!==n;});});
+  chk.addEventListener('click',function(){var c=picked(fs).join(','),ok=c===fs.dataset.ans;S.p[q]=[c,ok?1:0,+fs.dataset.n];if(!save()){delete S.p[q];toast(FAIL,true);}
+   mark(fs,c,true);chk.hidden=true;redo.hidden=false;drawVis(fs);$('.iqq-v',fs).focus();paintScore(lid);paintAll();});
+  redo.addEventListener('click',function(){delete S.p[q];save();unmark(fs);chk.hidden=false;chk.disabled=true;redo.hidden=true;$('input',fs).focus();paintScore(lid);paintAll();});
+  var st=S.p[q];if(st){mark(fs,st[0],true);chk.hidden=true;redo.hidden=false;}}
+ function paintScore(lid){var sc=$('.iqscore',docv);if(!sc)return;var qs=$$('fieldset.iqq',docv),a=0,k=0;qs.forEach(function(fs){var s=S.p[fs.dataset.q];if(s){a++;if(s[1])k++;}});
+  sc.textContent='Câu luyện trong bài: đã làm '+a+'/'+qs.length+' · đúng '+k+(a-k?' · sai '+(a-k):'')+'. Chọn đáp án rồi bấm "Kiểm tra" để xem giải thích.';}
+ function paintRead(lid){var b=$('.iqread',docv);if(!b)return;var r=!!S.r[lid];b.setAttribute('aria-pressed',r);$('.t',b).textContent=r?'Đã đọc (bấm để bỏ)':'Đánh dấu đã đọc';}
+ /* thi thử */
+ function fmt(s){s=Math.max(0,Math.round(s));var m=Math.floor(s/60);return (m<10?'0':'')+m+':'+(s%60<10?'0':'')+s%60;}
+ function mins(s){var m=Math.ceil(s/60);return m+' phút';}
+ function now(){return Date.now();}
+ function stamp(){var d=new Date(),p=function(x){return (x<10?'0':'')+x;};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());}
+ function initExam(box,eid){var E=M.exams[eid],qs=$$('fieldset.iqq',box),intro=$('.iqx-intro',box),run=$('.iqx-run',box),res=$('.iqx-res',box),xb=$('.iqx-bar',box),xn=$('.iqx-nav',box);
+  qs.forEach(function(fs,k){var a=el('a',null,String(k+1));a.href='#'+fs.id;a.addEventListener('click',function(e){e.preventDefault();fs.scrollIntoView({block:'start'});var f=$('input:not(:disabled)',fs);if(f)f.focus({preventScroll:true});});xn.appendChild(a);
+   $$('input',fs).forEach(function(i){i.addEventListener('change',function(){limit(fs,i);if(RUN&&RUN.e===eid){RUN.a[fs.dataset.n]=picked(fs).join(',');saveRun();paintCount();}});});});
+  function paintCount(){var n=0;qs.forEach(function(fs,k){var d=picked(fs).length>0,a=xn.children[k];if(d)n++;a.className=d?'done':'';a.setAttribute('aria-label','Câu '+(k+1)+(d?', đã trả lời':', chưa trả lời'));});$('.iqx-count',box).textContent='Đã trả lời '+n+'/'+qs.length+' câu';return n;}
+  function hist(){var h=$('.iqx-hist',box),a=S.x[eid]||[];h.textContent='';if(!a.length)return;h.appendChild(el('h2',null,'Các lượt đã thi'));var ol=el('ol');
+   a.slice().reverse().forEach(function(t){var li=el('li',null,t.d+' · '+t.s+'/'+t.m+' điểm · '+(t.ok?'Đỗ':'Chưa đỗ')+' · '+mins(t.u)+' ');var b=el('button','btn','Xem lại');b.type='button';b.addEventListener('click',function(){showResult(t,false);});li.appendChild(b);ol.appendChild(li);});h.appendChild(ol);}
+  function resume(){var p=$('.iqx-resume',box),st=$('.iqx-start',box);if(RUN&&RUN.e===eid){var left=(RUN.dl-now())/1000;if(left<=0){finish(true);return;}p.hidden=false;p.textContent='Bạn đang làm dở đề này (còn '+fmt(left)+'). Bấm "Làm tiếp" để quay lại; đồng hồ vẫn chạy khi bạn rời trang.';st.lastChild.textContent='Làm tiếp';}
+   else{p.hidden=true;st.lastChild.textContent='Bắt đầu thi';}}
+  $('.iqx-start',box).addEventListener('click',function(){if(!(RUN&&RUN.e===eid)){if(RUN&&!confirm('Bạn đang làm dở một đề khác. Bắt đầu đề này sẽ bỏ lượt kia. Tiếp tục?'))return;
+    var ext=($('input[value=ext]',intro)||{}).checked,dur=(ext?E.ext:E.min)*60;RUN={e:eid,dl:now()+dur*1000,dur:dur,a:{}};saveRun();said={};}begin();});
+  $('.iqx-submit',box).addEventListener('click',function(){var left=qs.length-paintCount();if(left&&!confirm('Còn '+left+' câu chưa trả lời. Nộp bài?'))return;finish(false);});
+  $('.iqx-back',box).addEventListener('click',function(){res.scrollIntoView();res.focus({preventScroll:true});});
+  function begin(){intro.hidden=true;res.hidden=true;run.hidden=false;box.classList.remove('review');xb.classList.remove('low');$('.iqx-tw',box).hidden=false;$('.iqx-submit',box).hidden=false;$('.iqx-back',box).hidden=true;$('.iqx-count',box).hidden=false;
+   qs.forEach(function(fs){unmark(fs);fs.hidden=false;var mt=$('.iqq-meta',fs);if(mt)mt.hidden=true;var c=RUN.a[fs.dataset.n];if(c)c.split(',').forEach(function(v){var i=$('input[value="'+v+'"]',fs);if(i)i.checked=true;});});
+   paintCount();drawVis(box);var left=(RUN.dl-now())/1000;say('Bắt đầu làm bài. Còn '+mins(left)+'. Đồng hồ ở thanh trên cùng; trang báo khi còn 10, 5 và 1 phút.');
+   clearInterval(tick);tick=setInterval(step,1000);step();window.scrollTo({top:0,behavior:'instant'});$('.iqx-timer',box).parentNode.setAttribute('tabindex','-1');$('.iqx-tw',box).focus({preventScroll:true});}
+  function step(){if(!RUN||RUN.e!==eid||!box.isConnected){clearInterval(tick);return;}var left=(RUN.dl-now())/1000,t=$('.iqx-timer',box);t.textContent=fmt(left);
+   xb.classList.toggle('low',left<=300);$('.iqx-tl',box).textContent=left<=300?'Sắp hết giờ, còn':'Còn lại';
+   [600,300,60].forEach(function(m){if(left<=m&&left>m-5&&!said[m]){said[m]=1;say('Còn '+(m/60)+' phút.');}});
+   if(left<=0){clearInterval(tick);finish(true);}}
+  function finish(auto){clearInterval(tick);if(!RUN||RUN.e!==eid)return;var a=[],s=0,w=0,ans=RUN.a;
+   qs.forEach(function(fs){var c=ans[fs.dataset.n]||'';if(c===fs.dataset.ans)s+=+fs.dataset.pts||1;else w++;a.push(c||'-');});
+   var used=Math.min(RUN.dur,Math.round((now()-(RUN.dl-RUN.dur*1000))/1000)),t={d:stamp(),s:s,m:E.m,ok:s>=E.p?1:0,u:Math.max(0,used),a:a.join(';'),w:w,n:qs.length};
+   (S.x[eid]=S.x[eid]||[]).push(t);S.x[eid]=S.x[eid].slice(-20);RUN=null;saveRun();if(!save())toast(FAIL,true);paintAll();hist();resume();showResult(t,auto);}
+  function showResult(t,auto){var parts=t.a.split(';'),byCh={},byK={};run.hidden=false;intro.hidden=false;box.classList.add('review');$('.iqx-tw',box).hidden=true;$('.iqx-submit',box).hidden=true;$('.iqx-count',box).hidden=true;$('.iqx-back',box).hidden=false;xb.classList.remove('low');
+   qs.forEach(function(fs,k){var c=parts[k]==='-'?'':(parts[k]||''),ok=mark(fs,c,true),p=+fs.dataset.pts||1,ch='Chương '+(fs.dataset.ch||'?'),kk=fs.dataset.k||'Không ghi K';
+    [[byCh,ch],[byK,kk]].forEach(function(x){var o=x[0][x[1]]=x[0][x[1]]||[0,0,0,0];o[0]+=ok?p:0;o[1]+=p;o[2]+=ok?1:0;o[3]++;});
+    var a=xn.children[k];a.className=ok?'ok':'bad';a.setAttribute('aria-label','Câu '+(k+1)+(ok?', đúng':', sai'));});
+   res.textContent='';res.hidden=false;var card=el('div','iqres'+(t.ok?'':' fail'));card.appendChild(el('h2',null,(t.ok?'✓ Đỗ':'✗ Chưa đỗ')+(auto?' · hết giờ, bài tự nộp':'')));
+   card.appendChild(el('p','big',t.s+'/'+t.m+' điểm'));card.appendChild(el('p',null,'Ngưỡng đỗ '+E.p+'/'+t.m+' điểm ('+Math.floor(100*E.p/t.m)+' %). Đúng '+(t.n-t.w)+'/'+t.n+' câu. Thời gian làm '+mins(t.u)+'. Lượt thi lúc '+t.d+'.'));res.appendChild(card);
+   [['Theo chương',byCh],['Theo K-level',byK]].forEach(function(x){res.appendChild(el('h3',null,x[0]));var w=el('div','tblwrap'),tb=el('table'),th=el('thead'),tr=el('tr');w.setAttribute('role','region');w.setAttribute('aria-label','Bảng điểm '+x[0].toLowerCase());w.tabIndex=0;
+    ['Nhóm','Câu đúng','Điểm','Tỉ lệ'].forEach(function(h){var c=el('th',null,h);c.scope='col';tr.appendChild(c);});th.appendChild(tr);tb.appendChild(th);var body=el('tbody');
+    Object.keys(x[1]).sort().forEach(function(g){var o=x[1][g],r=el('tr'),pc=Math.round(100*o[0]/o[1]);r.appendChild(el('td',null,g));r.appendChild(el('td',null,o[2]+'/'+o[3]));r.appendChild(el('td',null,o[0]+'/'+o[1]));
+     var td=el('td',null,pc+' %'+(pc<70?' · nên ôn lại':'')),hb=el('span','iqhb'),f=el('span');hb.setAttribute('aria-hidden','true');f.style.width=pc+'%';hb.appendChild(f);td.appendChild(hb);r.appendChild(td);body.appendChild(r);});
+    tb.appendChild(body);w.appendChild(tb);res.appendChild(w);});
+   var rv=el('div','iqrv'),b1=el('button','btn pri','Xem lại từng câu'),b2=el('button','btn','Chỉ hiện câu sai'),b3=el('button','btn','Thi lại đề này');[b1,b2,b3].forEach(function(b){b.type='button';rv.appendChild(b);});b2.setAttribute('aria-pressed','false');
+   b1.addEventListener('click',function(){var f=qs[0];if(f){f.scrollIntoView();$('legend',f).setAttribute('tabindex','-1');$('legend',f).focus({preventScroll:true});}});
+   b2.addEventListener('click',function(){var on=b2.getAttribute('aria-pressed')!=='true';b2.setAttribute('aria-pressed',on);b2.textContent=on?'Hiện mọi câu':'Chỉ hiện câu sai';qs.forEach(function(fs,k){fs.hidden=on&&xn.children[k].className==='ok';});say(on?'Đang chỉ hiện câu sai.':'Đang hiện mọi câu.');});
+   b3.addEventListener('click',function(){qs.forEach(function(fs){fs.hidden=false;unmark(fs);});box.classList.remove('review');res.hidden=true;run.hidden=true;intro.hidden=false;resume();$('.iqx-start',box).focus();});
+   res.appendChild(rv);drawVis(box);window.scrollTo({top:0,behavior:'instant'});res.scrollIntoView();res.focus({preventScroll:true});say((t.ok?'Đỗ. ':'Chưa đỗ. ')+t.s+' trên '+t.m+' điểm.');}
+  hist();resume();}
+ /* điều hướng: #istqb, #istqb-<chứng chỉ>, #istqb-<chứng chỉ>.<bài>[--<mục>] */
+ function crumb(parts){var c=$('.iqcrumb',bar);c.textContent='';var a=el('a',null,'ISTQB');a.href='#istqb';c.appendChild(a);
+  parts.forEach(function(p,i){c.appendChild(D.createTextNode(' › '));if(i<parts.length-1){var x=el('a',null,p[1]);x.href='#'+p[0];c.appendChild(x);}else c.appendChild(D.createTextNode(p[1]));});}
+ function hideAll(){$$('.iqv').forEach(function(v){v.hidden=true;});}
+ function leave(){R.classList.remove('iq');bar.hidden=true;hideAll();if(nav)nav.removeAttribute('aria-current');}
+ function focusTop(v){window.scrollTo({top:0,behavior:'instant'});var h=$('h1',v);if(h)h.focus({preventScroll:true});}
+ function openDoc(lid,h){var it=M.items[lid],c=it.c;crumb([['istqb-'+c,M.certs[c].code],[lid,it.t]]);D.title=it.t+' · ISTQB · QA Learning Notes';
+  function go(){var t=h.indexOf('--')>0?D.getElementById(h):null;if(t){if(t.tagName==='DETAILS')t.open=true;t.scrollIntoView({block:'start'});}else focusTop(docv);}
+  if(docId===lid&&docv.firstChild){go();return;}
+  docv.textContent='';docv.appendChild(el('p','meta','Đang tải nội dung…'));
+  load(lid,function(tree){if(location.hash.slice(1).split('--')[0]!==lid&&decodeURIComponent(location.hash.slice(1)).split('--')[0]!==lid)return;
+   docv.textContent='';tree.forEach(function(n){docv.appendChild(mk(n));});docId=lid;
+   var ex=$('.iqexam',docv);if(ex)initExam(ex,lid);else{$$('fieldset.iqq',docv).forEach(function(fs){initPractice(fs,lid);});paintScore(lid);}
+   var rb=$('.iqread',docv);if(rb){paintRead(lid);rb.addEventListener('click',function(){var on=!S.r[lid];if(on)S.r[lid]=1;else delete S.r[lid];if(!save()){if(on)delete S.r[lid];else S.r[lid]=1;toast(FAIL,true);return;}paintRead(lid);paintAll();say(on?'Đã đánh dấu đã đọc. '+progText(c)+'.':'Đã bỏ dấu đã đọc.');});}
+   $$('pre',docv).forEach(function(p){if(!p.classList.contains('mermaid')&&p.scrollWidth>p.clientWidth+1){p.tabIndex=0;p.setAttribute('role','region');p.setAttribute('aria-label','Khối mã, cuộn ngang để xem hết');}});
+   drawVis(docv);go();});}
+ function route(lid,h){if(lid!=='istqb'&&lid.indexOf('istqb-')!==0){if(R.classList.contains('iq'))leave();return false;}
+  R.classList.add('iq');bar.hidden=false;hideAll();if(nav)nav.setAttribute('aria-current','page');var c=lid.slice(6),v;
+  if(lid==='istqb'){v=$('#iqv-home');crumb([]);D.title='Luyện thi ISTQB · QA Learning Notes';paintAll();v.hidden=false;focusTop(v);}
+  else if(M.certs[c]&&lid.indexOf('.')<0){v=$('#iqv-'+c);crumb([[lid,M.certs[c].code]]);D.title=M.certs[c].code+' · ISTQB · QA Learning Notes';initCert(v);paintAll();v.hidden=false;focusTop(v);}
+  else if(M.items[lid]){docv.hidden=false;openDoc(lid,h);}
+  else{docv.hidden=false;docId='';docv.textContent='';var b=el('div','empty-state');b.appendChild(el('p',null,'Không tìm thấy mục ISTQB này.'));var a=el('a',null,'Về trang ISTQB');a.href='#istqb';b.appendChild(a);docv.appendChild(b);crumb([]);}
+  return true;}
+ q.addEventListener('input',function(){if(R.classList.contains('iq')&&q.value.trim()){history.pushState(null,'',location.pathname+location.search);route();}});
+ paintAll();
+ return {route:route,exp:exp,imp:imp,count:count};
+})();
+"""
+
+# phần kiểm tra trong bộ đọc mã nhập (QLP): mục "iq" của file tiến độ, bỏ qua mục sai và đếm
+JS_IQV = r"""
+ var IQID=/^istqb-[a-z0-9][a-z0-9.-]{0,150}$/,IQQ=/^istqb-[a-z0-9][a-z0-9.-]{0,150}\.q\d{1,3}$/,ANS=/^[a-h](,[a-h]){0,3}$/;
+ function iqv(o,sk){if(!isObj(o))fail('tiến độ ISTQB không đúng dạng');var r=[],p=Object.create(null),x=Object.create(null);
+  if(o.r!==undefined){if(!Array.isArray(o.r)||o.r.length>MAXIDS)fail('tiến độ ISTQB không đúng dạng');o.r.forEach(function(i){if(typeof i==='string'&&IQID.test(i)&&r.indexOf(i)<0)r.push(i);else sk.n++;});}
+  if(o.p!==undefined){if(!isObj(o.p))fail('tiến độ ISTQB không đúng dạng');var pk=Object.keys(o.p);if(pk.length>5000)fail('quá nhiều mục');
+   pk.forEach(function(k){var v=o.p[k];if(IQQ.test(k)&&Array.isArray(v)&&v.length===3&&(v[0]===''||typeof v[0]==='string'&&ANS.test(v[0]))&&(v[1]===0||v[1]===1)&&typeof v[2]==='number'&&v[2]%1===0&&v[2]>0&&v[2]<1000)p[k]=[v[0],v[1],v[2]];else sk.n++;});}
+  if(o.x!==undefined){if(!isObj(o.x))fail('tiến độ ISTQB không đúng dạng');var xk=Object.keys(o.x);if(xk.length>500)fail('quá nhiều mục');
+   xk.forEach(function(k){var a=o.x[k];if(!IQID.test(k)||!Array.isArray(a)){sk.n++;return;}var ok=[];a.slice(-20).forEach(function(t){var I=function(v,mx){return typeof v==='number'&&v%1===0&&v>=0&&v<=mx;};
+    if(isObj(t)&&typeof t.d==='string'&&/^[0-9: -]{10,20}$/.test(t.d)&&I(t.s,999)&&I(t.m,999)&&t.m>0&&(t.ok===0||t.ok===1)&&I(t.u,99999)&&typeof t.a==='string'&&t.a.length<=800&&/^[a-h,;-]*$/.test(t.a)&&I(t.w,999)&&I(t.n,999))
+     ok.push({d:t.d,s:t.s,m:t.m,ok:t.ok,u:t.u,a:t.a,w:t.w,n:t.n});else sk.n++;});if(ok.length)x[k]=ok;});}
+  return {r:r,p:p,x:x};}
+"""
+
+IQ_PARSER_TEST_JS = r"""
+(async () => {
+  const o = {};
+  const iq = {r: ['istqb-ctfl.ly-thuyet.ch01', 'bad id', 'istqb-ctfl.ly-thuyet.ch01'], p: {'istqb-ctfl.ly-thuyet.ch01.q3': ['b,e', 0, 3],
+    'istqb-ctfl.x.q1': ['z', 1, 1], '__proto__': ['a', 1, 1]}, x: {'istqb-ctfl.de-thi-thu.de-01': [{d: '2026-12-25 14:30', s: 30, m: 40, ok: 1, u: 2900, a: 'a;b,e;-', w: 10, n: 40},
+    {d: '<img>', s: 1, m: 40, ok: 1, u: 1, a: '', w: 0, n: 40}]}};
+  const enc = await QLP.encode({r: ['t.a'], w: {}, k: {}, iq: iq});
+  const back = await QLP.decode(enc, known);
+  o.iqRoundtrip = [back.r, back.iq.r, Object.keys(back.iq.p), Object.keys(back.iq.x), back.iq.x['istqb-ctfl.de-thi-thu.de-01'].length, back.skipped];
+  const old = QLP.validate(QLP.parseJSON('{"v":1,"r":["t.a"]}'), known);
+  o.iqOld = old.iq === null && old.r.length === 1;
+  try { QLP.validate(QLP.parseJSON('{"v":1,"r":[],"iq":[1]}'), known); o.iqBad = 'ok'; } catch (e) { o.iqBad = e.ql ? 'rejected' : 'crash'; }
+  console.log(JSON.stringify(o));
+})();
+"""
 
 
 def contrast(a: str, b: str) -> float:
@@ -1719,6 +2074,15 @@ def contrast_pairs() -> list[tuple[str, str, str, float]]:
                     (f"{name}: chủ đề {topic} chữ nhấn trên nền chủ đề", pal["acc"], tt, 4.5),
                     # vòng trang trí góc đầu bài: viền chủ đề 35% phủ lên nền chủ đề, tiêu đề có thể chạy qua
                     (f"{name}: chủ đề {topic} tiêu đề trên vòng trang trí", pal["fg"], blend(_tb, tt, .35), 4.5)]
+    for name, pal in (("sáng", {**LIGHT, **IQ_LIGHT}), ("tối", {**DARK, **IQ_DARK})):  # khu ISTQB
+        out += [(f"{name}: ISTQB {f} trên {b}", pal[f], pal[b], 4.5) for f, b in IQ_PAIRS + [("card", "iq"), ("goldfg", "card")]]
+        out += [(f"{name}: ISTQB {f} trên {b} (viền, vòng focus)", pal[f], pal[b], 3.0) for f, b in IQ_UI_PAIRS]
+    for _f, (cid, _c, _n, lt, dk) in IQ_CERTS.items():
+        for name, pal, (tc, tt, tb) in (("sáng", {**LIGHT, **IQ_LIGHT}, lt), ("tối", {**DARK, **IQ_DARK}, dk)):
+            out += [(f"{name}: ISTQB {cid} chữ trên thẻ", tc, pal["card"], 4.5), (f"{name}: ISTQB {cid} chữ trên nền", tc, tt, 4.5),
+                    (f"{name}: ISTQB {cid} chữ thường trên nền", pal["fg"], tt, 4.5), (f"{name}: ISTQB {cid} chữ VI trên nền", pal["vi"], tt, 4.5),
+                    (f"{name}: ISTQB {cid} link trên nền", pal["link"], tt, 4.5), (f"{name}: ISTQB {cid} chữ phụ trên nền", pal["mut"], tt, 4.5),
+                    (f"{name}: ISTQB {cid} tiêu đề trên vòng trang trí", pal["fg"], blend(tb, tt, .35), 4.5)]
     for name, v in (("sáng", MM_VARS["light"]), ("tối", MM_VARS["dark"])):
         out += [(f"{name}: Mermaid {f} trên {b}", v[f], v[b], 4.5) for f, b in MM_TEXT]
         out.append((f"{name}: Mermaid lineColor trên nền", v["lineColor"], v["background"], 3.0))
@@ -1815,7 +2179,7 @@ def path_html(path: dict) -> str:
         f'<ol class="journey" role="list">{"".join(parts)}</ol></article><span></span></div></div>')
 
 
-def about_html(n_lessons: int, n_topics: int) -> str:
+def about_html(n_lessons: int, n_topics: int, iq: bool = False) -> str:
     """Mục "Giới thiệu": trang là gì, cách lọc và tìm, quy ước. Chứa đúng một link tới repo."""
     lv = "".join(f'<span class="b lv-{k}">{v}</span> ' for k, v in LEVELS.items())
     return (
@@ -1858,6 +2222,9 @@ def about_html(n_lessons: int, n_topics: int) -> str:
         'Trang hỏi lại trước khi nhập: gộp với tiến độ đang có, hoặc thay thế. Mã nằm sau dấu # nên không gửi tới máy chủ.</li>'
         '<li><strong>File JSON</strong>: bấm "Tải file tiến độ", chép file sang máy kia, rồi "Chọn file để nhập".</li></ol>'
         '<p>Link và mã chứa danh sách bài đã đọc của bạn; ai có link đều nhập được tiến độ đó, nên chỉ gửi cho chính mình.</p>'
+        + ('<p>Tiến độ ở khu <a href="#istqb">Luyện thi ISTQB</a> (bài đã đọc, câu luyện, các lượt thi thử) đi kèm trong cùng link và '
+           'file; file cũ chưa có phần ISTQB vẫn nhập được và không làm mất tiến độ ISTQB.</p>' if iq else '')
+        + 
         '<div class="xfer" id="xfer" hidden><div class="xrow"><button type="button" class="btn pri" id="x-make">Tạo link</button>'
         '<button type="button" class="btn" id="x-file">Tải file tiến độ</button>'
         '<input type="file" id="x-pick" class="sr" accept=".json,application/json"><label class="btn" for="x-pick">Chọn file để nhập</label></div>'
@@ -1888,7 +2255,7 @@ def about_html(n_lessons: int, n_topics: int) -> str:
         '</article><span></span></div></div>')
 
 
-def build(notes: Path) -> tuple[str, dict, set[str], list[str]]:
+def build(notes: Path, iq: dict | None = None) -> tuple[str, dict, set[str], list[str]]:
     lessons, info = collect(notes)
     files, missing = render_all(lessons, notes)
     path, path_warn = load_path(lessons)
@@ -1902,6 +2269,8 @@ def build(notes: Path) -> tuple[str, dict, set[str], list[str]]:
     for t in by_topic:
         by_topic[t].sort(key=lambda x: x.order)
     ordered = [les for t in topics for les in by_topic.get(t, [])]
+
+    js = page_js(iq["manifest"] if iq else None)
 
     def chip(group: str, value: str, label: str, count: int, topic: str = "") -> str:
         lead = f' data-topic="{topic}">{ico(topic_icon(topic))}' if topic else ">"
@@ -1961,9 +2330,9 @@ def build(notes: Path) -> tuple[str, dict, set[str], list[str]]:
     page = (
         '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">'
-        f'<meta http-equiv="Content-Security-Policy" content="{csp()}">'
+        f'<meta http-equiv="Content-Security-Policy" content="{csp(js)}">'
         f'<title>{esc(rtitle)}</title><meta name="description" content="{esc(rlead)}">'
-        f'<style>{CSS}</style></head><body>{sprite()}'
+        f'<style>{CSS}{iq_css() if iq else ""}</style></head><body>{sprite()}{iq_sprite() if iq else ""}'
         '<a class="skip" href="#main">Bỏ qua tới nội dung</a><div class="readprog" id="readprog" aria-hidden="true"></div>'
         f'<header class="bar"><a class="brand" href="#"><span class="logo"><svg aria-hidden="true"><use href="#cat"/></svg></span>{esc(rtitle)}</a>'
         f'<div class="search" role="search">{ico("search")}<label class="sr" for="q">Tìm trong toàn bộ bài</label>'
@@ -1971,6 +2340,7 @@ def build(notes: Path) -> tuple[str, dict, set[str], list[str]]:
         '<button type="button" class="qclear" id="qclear" aria-label="Xóa tìm kiếm" hidden>×</button></div>'
         '<nav class="navs" aria-label="Trang">'
         f'{"<a class=nav href=#lo-trinh>" + ico("map") + "Lộ trình học</a>" if path else ""}'
+        f'{"<a class=nav id=iqnav href=#istqb>" + iq_ico("seal") + "ISTQB</a>" if iq else ""}'
         f'<a class="nav" href="#gioi-thieu">{ico("info")}Giới thiệu</a>'
         f'<button type="button" id="theme" data-mode="auto">{ico("auto", "i m-auto")}{ico("sun", "i m-light")}{ico("moon", "i m-dark")}'
         '<span class="t">Giao diện</span></button></nav></header>'
@@ -1989,7 +2359,7 @@ def build(notes: Path) -> tuple[str, dict, set[str], list[str]]:
         '<div class="ffoot"><button type="button" class="reset" id="freset">Bỏ lọc</button>'
         '<button type="button" class="fsee" id="fsee">Xem kết quả</button></div></div>'
         '<p id="cnt" role="status" aria-live="polite"></p>'
-        '</aside><main id="main" tabindex="-1">'
+        f'</aside><main id="main" tabindex="-1">{iq_bar_html() if iq else ""}'
         f'<section id="home"><div id="notfound" class="empty-state" role="alert" hidden>{mascot()}'
         '<p><strong>Không tìm thấy bài này.</strong></p><p class="meta">Link có thể đã cũ hoặc bài đã đổi tên. '
         'Kết quả tìm gần nhất ở dưới; hoặc mở <a href="#lo-trinh">Lộ trình học</a>.</p></div>'
@@ -2003,17 +2373,19 @@ def build(notes: Path) -> tuple[str, dict, set[str], list[str]]:
         f'<details class="reviewbox" id="reviewbox" hidden><summary>{ico("card")}<span class="rt">Câu cần ôn</span>'
         f'{ico("chev", "i chev")}</summary><div class="rvbody"><p class="meta">Câu bạn tự chấm "Cần ôn" ở các thẻ tự kiểm. '
         'Ôn lại rồi chấm "Đúng" để bỏ khỏi danh sách.</p><ol id="reviewlist"></ol></div></details>'
+        f'{iq_promo_html(iq["certs"]) if iq else ""}'
         '<p class="resline" id="cnt2" aria-hidden="true" hidden></p>'
         f'<div class="grid" id="maingrid">{"".join(grid)}</div>'
         f'{ref_html(ref, sum(1 for x in lessons if x.topic in REFERENCE_TOPICS))}'
         f'<div id="none" class="empty-state" hidden>{mascot()}<p><strong>Mèo tìm mãi chưa thấy bài nào khớp.</strong></p>'
         '<p class="meta">Thử bỏ bớt chip lọc hoặc đổi từ khóa tìm nhé.</p></div></section>'
-        f'{"".join(views)}{path_html(path)}{about_html(len(lessons), len(topics))}</main></div>'
+        f'{"".join(views)}{path_html(path)}{about_html(len(lessons), len(topics), bool(iq))}'
+        f'{iq_views_html(iq["certs"]) if iq else ""}</main></div>'
         '<p id="live" class="sr" role="status" aria-live="polite"></p>'
         f'{overlays_html()}'
         f'<footer>Sinh tự động từ ghi chú markdown ngày {date.today().isoformat()} · Sơ đồ vẽ bằng Mermaid {MERMAID_VERSION} (bản kèm theo, chạy offline) · '
         'Nội dung chỉ để tự học.</footer>'
-        f'<script>{JS}</script></body></html>')
+        f'<script>{js}</script></body></html>')
     stats = {"lessons": len(lessons), "topics": len(topics), "mermaid": page.count('class="mermaid"'),
              "collapsible": page.count('class="ans'), "selfcheck": sum(1 for x in lessons if "tu-kiem" in x.types)}
     stats["types"] = {TYPES[k]: sum(1 for x in lessons if k in x.types) for k in TYPES}
@@ -2082,6 +2454,963 @@ def ref_html(ref: list[str], n: int) -> str:
             f'</summary><div class="grid">{"".join(ref)}</div></details>')
 
 
+# ---------------------------------------------------------------- ISTQB: khu học riêng, chỉ có khi build với --istqb
+# Nội dung lấy từ repo istqb-study (mỗi chứng chỉ một thư mục). Phần này không đụng tới bài, bộ lọc, lộ trình
+# và tiến độ của trang chính: id bắt đầu bằng "istqb", thẻ và nút dùng lớp riêng (iqcard, iqchip, iqread),
+# tiến độ lưu ở khóa riêng (ql-istqb, ql-istqb-run, ql-istqb-lang). Nội dung bài nằm ở file istqb/<chứng chỉ>.js
+# cùng thư mục (tải khi mở chứng chỉ), dạng cây JSON dựng bằng createElement, không có HTML chuỗi.
+IQ_REPO_URL = "https://github.com/MyHanhYuuki/istqb-study"
+IQ_CERTS = {  # thư mục -> id, mã, tên, màu (chữ, nền nhạt, viền) sáng / tối (cùng họ màu chủ đề, đã đo tương phản)
+    "foundation": ("ctfl", "CTFL v4.0.1", "Certified Tester Foundation Level",
+                   ("#5a3d9e", "#eee8fb", "#c3b2ef"), ("#cdbdf7", "#2f2649", "#8e78d0")),
+    "ct-ai": ("ct-ai", "CT-AI v2.0", "Certified Tester AI Testing",
+              ("#1f6b52", "#e2f5ee", "#9fd8c2"), ("#a6e6cf", "#183a30", "#4ba586")),
+    "ctal-ta": ("ctal-ta", "CTAL-TA v4.0", "Advanced Level Test Analyst",
+                ("#9e2a5a", "#fdeaf1", "#f5b3c9"), ("#ffb8d0", "#45202f", "#c2577e")),
+    "ctal-tae": ("ctal-tae", "CTAL-TAE v2.0", "Advanced Level Test Automation Engineering",
+                 ("#9c3d18", "#ffeadd", "#ffbb98"), ("#ffc4a6", "#452530", "#c97752")),
+}
+IQ_TYPES = {"ly-thuyet": "Lý thuyết", "luyen-tap": "Luyện tập", "de-thi-thu": "Đề thi thử", "on-nhanh": "Ôn nhanh"}
+IQ_FOLDER_TYPE = {"ly-thuyet": "ly-thuyet", "bai-hoc": "ly-thuyet", "luyen-tap": "luyen-tap", "de-thi-thu": "de-thi-thu",
+                  "on-tap-nhanh": "on-nhanh", "kinh-nghiem": "on-nhanh"}
+IQ_ORDER = ["00-thong-tin-ky-thi.md", "ke-hoach-on-thi.md", "ly-thuyet", "bai-hoc", "luyen-tap", "on-tap-nhanh", "kinh-nghiem",
+            "de-thi-thu"]
+# không đưa lên trang: mục lục thư mục, sổ tay và tiến độ cá nhân, ghi chú kiểm định nội bộ, checklist tự đánh dấu
+IQ_SKIP = {"README.md", "tien-do.md", "so-tay-loi-sai.md", "kiem-dinh.md"}
+IQ_SKIP_DIRS = {"lo-trinh"}
+# token màu riêng của khu ISTQB: tím "giấy chứng nhận" và vàng con dấu; vàng chỉ trang trí, chữ vàng dùng goldfg trên goldbg
+IQ_LIGHT = {"iq": "#4a2d86", "iqbg": "#f1ebfb", "iqline": "#cdbdf0", "vi": "#6a4a78", "gold": "#d9a43a",
+            "goldfg": "#6e4c00", "goldbg": "#fff3c4"}
+IQ_DARK = {"iq": "#d4c4fa", "iqbg": "#2b2140", "iqline": "#5d4a86", "vi": "#dcc6e8", "gold": "#e0b44c",
+           "goldfg": "#ffe08a", "goldbg": "#40292c"}
+IQ_PAIRS = [("iq", "card"), ("iq", "bg"), ("iq", "iqbg"), ("iq", "card2"), ("fg", "iqbg"), ("mut", "iqbg"), ("link", "iqbg"),
+            ("vi", "card"), ("vi", "card2"), ("vi", "bg"), ("vi", "iqbg"), ("vi", "okbg"), ("vi", "badbg"),
+            ("goldfg", "goldbg"), ("ok", "okbg"), ("bad", "badbg"), ("fg", "okbg"), ("fg", "badbg"), ("acc", "iqbg")]
+IQ_UI_PAIRS = [("ctl", "iqbg"), ("focus", "iqbg"), ("iq", "iqbg"), ("ok", "card"), ("bad", "card")]
+IQ_ICONS = {
+    "seal": '<circle cx="12" cy="9.5" r="5.8"/><circle cx="12" cy="9.5" r="2.7"/><path d="M8.4 14.2 7 21l5-2.7 5 2.7-1.4-6.8"/>',
+    "timer": '<circle cx="12" cy="13.5" r="7.2"/><path d="M12 13.5V9.8M9.8 3h4.4M12 3v3.3M18.4 7.4l1.4-1.4"/>',
+    "lang": '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.5 3.5 5.5 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.5-3.5-8.5s1.1-6 3.5-8.5z"/>',
+    "xmark": '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+}
+# minh họa tự vẽ cho đầu khu ISTQB: tờ giấy chứng nhận có viền kép, dòng chữ và con dấu ruy băng
+IQ_ART = ('<svg class="iqart" viewBox="0 0 200 150" aria-hidden="true">'
+          '<g style="stroke:var(--iq);stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round">'
+          '<rect x="10" y="14" width="160" height="112" rx="10" style="fill:var(--card)"/>'
+          '<rect x="19" y="23" width="142" height="94" rx="6" style="fill:none;stroke-dasharray:4 4;stroke-width:1.6"/>'
+          '<path d="M44 44h92M58 58h64M44 76h70M44 88h52" style="fill:none;stroke-width:3;opacity:.45"/>'
+          '<path d="M140 104l-6 34 14-8 14 8-6-34" style="fill:var(--pink)"/>'
+          '<circle cx="148" cy="96" r="20" style="fill:var(--gold)"/><circle cx="148" cy="96" r="12" style="fill:var(--goldbg)"/>'
+          '<path d="m141 96 5 5 9-10" style="fill:none;stroke-width:3"/></g>'
+          '<path d="M182 30c.6 4.4 2.7 6.5 7 7-4.3.6-6.4 2.7-7 7-.6-4.3-2.7-6.4-7-7 4.3-.5 6.4-2.6 7-7z" style="fill:var(--m-star)"/>'
+          '<path d="M24 136c-3-3.4-6.8-.8-4.9 2.4L24 144l4.9-5.6c1.9-3.2-1.9-5.8-4.9-2.4z" style="fill:var(--pink)"/></svg>')
+
+Q_HEAD = re.compile(r"^\*\*Câu\s+(\d+)\*\*(?!\s*:)(.*)$")
+OPT_RE = re.compile(r"^([a-h])\)\s+(.*)$")
+VI_RE = re.compile(r"^\*(?![*\s])(.*?)(?<![\s*])\*$")
+SEL_RE = re.compile(r"Select\s+(ONE|TWO|THREE)\b", re.I)
+LO_RE = re.compile(r"\b([A-Z]{2,4}-\d+(?:\.\d+)+)\b")
+K_RE = re.compile(r"\bK([1-6])\b")
+ANS_LINE = re.compile(r"\*\*Đáp án(?:\s*/\s*Answer)?\s*:\s*([^*]+?)\s*\*\*(.*)$")
+ANS_CAU = re.compile(r"^\*\*Câu\s+(\d+)\s*:\s*([^*]+?)\s*\*\*(.*)$|^\*\*Câu\s+(\d+)\*\*\s*:\s*([a-h](?:\s*(?:,|và|and)\s*[a-h])*)\b(.*)$")
+
+
+class IqError(Exception):
+    """Đề thi thử không đọc được: thông báo có file và dòng; đề đó bị bỏ, không chấm sai."""
+
+
+def iq_ext_ok(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host == "istqb.org" or host.endswith(".istqb.org")
+
+
+def iq_bi(para: list[str], ctx: Ctx) -> str | None:
+    """Đoạn có dòng tiếng Anh kết thúc bằng <br> và dòng tiếng Việt in nghiêng ngay sau: trả HTML hai khối EN / VI.
+    Đoạn không có <br> (nội dung chưa chuyển song ngữ) trả None để render như cũ, tức hiện tiếng Anh."""
+    rows = [s.strip() for s in para]
+    if not any(r.endswith("<br>") for r in rows):
+        return None
+    out, i = [], 0
+    while i < len(rows):
+        s = rows[i]
+        m = VI_RE.match(rows[i + 1]) if s.endswith("<br>") and i + 1 < len(rows) else None
+        if m and not rows[i + 1].startswith("**"):
+            out.append(f'<span class="en" lang="en">{inline(s[:-4].rstrip(), ctx)}</span><span class="vi" lang="vi">'
+                       f'<span class="vt" aria-hidden="true">VI</span>{inline(m.group(1), ctx)}</span>')
+            i += 2
+        else:
+            out.append(f'<span class="tx">{inline(re.sub(r"<br>$", "", s), ctx)}</span>')
+            i += 1
+    return "".join(out)
+
+
+def iq_line(lines: list[str], ctx: Ctx) -> str:
+    """Một lựa chọn (1 dòng EN, có thể kèm dòng VI) thành nội dung inline."""
+    return iq_bi(lines, ctx) or inline(re.sub(r"<br>\s*$", "", " ".join(x.strip() for x in lines)), ctx)
+
+
+def iq_letters(cell: str, where: str) -> list[str]:
+    toks = [t for t in re.split(r"\s*(?:,|/|\+|&|\bva\b|\band\b)\s*|\s+", fold(cell).replace("*", "").strip()) if t]
+    if not toks or any(not re.fullmatch(r"[a-h]", t) for t in toks):
+        raise IqError(f"{where}: đáp án không đọc được: {cell.strip()!r}")
+    return sorted(set(toks))
+
+
+def iq_question(body: list[str], where: str, line0: int) -> dict:
+    """Thân một câu (sau dòng **Câu n**): phần dẫn, các lựa chọn a) b) …, phần đuôi (Select ONE option)."""
+    stem, opts, tail, state = [], [], [], "stem"
+    for k, raw in enumerate(body):
+        s = raw.strip()
+        m = OPT_RE.match(s) if state != "tail" and raw[:1] not in (" ", "\t") else None
+        if m:
+            opts.append([m.group(1), [m.group(2)], line0 + k])
+            state = "opt"
+            continue
+        if state == "opt":
+            if not s:
+                continue
+            if VI_RE.match(s) and not s.startswith("**") and len(opts[-1][1]) == 1:
+                opts[-1][1].append(re.sub(r"^\*[a-h]\)\s*", "*", s))
+                continue
+            state = "tail"
+        if re.match(r"^(-{3,}|\*{3,}|_{3,})$", s):
+            continue
+        (stem if state == "stem" else tail).append(raw)
+    if len(opts) < 2:
+        raise IqError(f"{where}:{line0}: câu có {len(opts)} lựa chọn dạng a) b) …")
+    letters = [o[0] for o in opts]
+    if letters != list("abcdefgh"[:len(opts)]):
+        raise IqError(f"{where}:{opts[0][2]}: lựa chọn không theo thứ tự a, b, c…: {', '.join(letters)}")
+    sm = SEL_RE.search(" ".join(stem + tail))
+    sel = {"ONE": 1, "TWO": 2, "THREE": 3}[sm.group(1).upper()] if sm else 1
+    while stem and not stem[-1].strip():
+        stem.pop()
+    return {"stem": stem, "opts": [(o[0], o[1]) for o in opts], "tail": tail, "sel": sel}
+
+
+def iq_head_meta(rest: str) -> tuple[str, str]:
+    k, lo = K_RE.search(rest), LO_RE.search(rest)
+    return (f"K{k.group(1)}" if k else ""), (lo.group(1) if lo else "")
+
+
+def iq_chapter(lo: str) -> int:
+    m = re.search(r"-(\d+)\.", lo or "")
+    return int(m.group(1)) if m else 0
+
+
+def iq_strip_details(lines: list[str]) -> list[str]:
+    return [x for x in lines if not re.match(r"^\s*(?:</?details\b|<summary\b)", x)]
+
+
+def iq_exam_questions(lines: list[str], src: str) -> list[dict]:
+    qs, chapter, cur = [], 0, None
+
+    def close() -> None:
+        if cur:
+            q = iq_question(cur["body"], src, cur["line"] + 1)
+            k, lo = iq_head_meta(cur["rest"])
+            q.update(n=cur["n"], line=cur["line"], ch=cur["ch"], k=k, lo=lo)
+            qs.append(q)
+
+    for i, line in enumerate(lines, 1):
+        s = line.strip()
+        m = re.match(r"^##\s+Chương\s+(\d+)", s)
+        if m or s.startswith("#"):
+            close()
+            cur = None
+            if m:
+                chapter = int(m.group(1))
+            continue
+        m = Q_HEAD.match(s)
+        if m:
+            close()
+            cur = {"n": int(m.group(1)), "rest": m.group(2), "line": i, "body": [], "ch": chapter}
+        elif cur is not None:
+            if s.startswith("<details"):  # đề thi không được kèm đáp án trong file câu hỏi
+                raise IqError(f"{src}:{i}: file câu hỏi có khối <details>, đáp án phải nằm ở file -dap-an.md")
+            cur["body"].append(line)
+    close()
+    seen = set()
+    for k, q in enumerate(qs, 1):
+        if q["n"] in seen:
+            raise IqError(f"{src}:{q['line']}: câu {q['n']} lặp lại")
+        if q["n"] != k:
+            raise IqError(f"{src}:{q['line']}: số câu không liên tục (gặp câu {q['n']}, chờ câu {k})")
+        seen.add(q["n"])
+    if not qs:
+        raise IqError(f"{src}:1: không tìm thấy câu hỏi dạng **Câu n**")
+    return qs
+
+
+def iq_exam_answers(lines: list[str], src: str) -> tuple[dict, dict]:
+    """Trả (bảng đáp án {n: {...}}, mục giải thích {n: {...}}) từ file -dap-an.md."""
+    table: dict[int, dict] = {}
+    table_total: list = [None]  # (tổng điểm ghi ở dòng "Tổng", số dòng)
+    for i, line in enumerate(lines):
+        if not line.strip().startswith("|"):
+            continue
+        head = [fold(c).replace("*", "").strip() for c in split_row(line)]
+        if "cau" in head and any(c.startswith("dap an") for c in head) and i + 1 < len(lines) \
+                and re.match(r"^\|?\s*:?-{3,}", lines[i + 1].strip()):
+            ci, ai = head.index("cau"), next(k for k, c in enumerate(head) if c.startswith("dap an"))
+            lo_i = next((k for k, c in enumerate(head) if c in ("lo", "learning objective")), None)
+            k_i = next((k for k, c in enumerate(head) if c in ("k", "k-level", "muc k")), None)
+            p_i = next((k for k, c in enumerate(head) if c in ("diem", "points", "so diem")), None)
+            j = i + 2
+            while j < len(lines) and lines[j].strip().startswith("|"):
+                cells = split_row(lines[j])
+                where = f"{src}:{j + 1}"
+                num = re.sub(r"[*\s]", "", cells[ci]) if ci < len(cells) else ""
+                if fold(num) in ("tong", "total", "tongcong"):  # dòng tổng điểm: dùng để kiểm lại tổng cột Điểm
+                    tm = re.search(r"\d+", cells[p_i]) if p_i is not None and p_i < len(cells) else None
+                    table_total[0] = (int(tm.group(0)) if tm else None, j + 1)
+                    j += 1
+                    continue
+                if not num.isdigit():
+                    raise IqError(f"{where}: ô số câu không phải số: {num!r}")
+                n = int(num)
+                if n in table:
+                    raise IqError(f"{where}: câu {n} có hai dòng đáp án")
+                row = {"ans": iq_letters(cells[ai] if ai < len(cells) else "", where), "line": j + 1, "lo": "", "k": "", "pts": 1}
+                if lo_i is not None and lo_i < len(cells):
+                    row["lo"] = (LO_RE.search(cells[lo_i]) or re.match("()", "")).group(1) or ""
+                if k_i is not None and k_i < len(cells):
+                    row["k"] = iq_head_meta(cells[k_i])[0]
+                if p_i is not None and p_i < len(cells):
+                    pm = re.search(r"\d+", cells[p_i])
+                    if not pm:
+                        raise IqError(f"{where}: ô điểm không phải số: {cells[p_i]!r}")
+                    row["pts"] = int(pm.group(0))
+                table[n] = row
+                j += 1
+            break
+    secs: dict[int, dict] = {}
+    heads = [(i, re.match(r"^###\s+Câu\s+(\d+)\b(.*)$", x.strip())) for i, x in enumerate(lines)]
+    heads = [(i, m) for i, m in heads if m]
+    if not heads:  # dạng song ngữ: **Câu n** rồi khối <details> chứa **Đáp án: x**
+        heads = [(i, m) for i, m in ((i, Q_HEAD.match(x.strip())) for i, x in enumerate(lines)) if m]
+    for k, (i, m) in enumerate(heads):
+        end = heads[k + 1][0] if k + 1 < len(heads) else len(lines)
+        for j in range(i + 1, end):
+            if re.match(r"^##\s", lines[j]):
+                end = j
+                break
+        body = iq_strip_details(lines[i + 1:end])
+        n = int(m.group(1))
+        sec = {"line": i + 1, "body": body, "ans": None, "k": "", "lo": ""}
+        sec["k"], sec["lo"] = iq_head_meta(m.group(2))
+        for j, x in enumerate(body):
+            am = ANS_LINE.search(x)
+            if am:
+                sec["ans"] = iq_letters(am.group(1), f"{src}:{i + 2 + j}")
+                k2, lo2 = iq_head_meta(am.group(2))
+                sec["k"], sec["lo"] = sec["k"] or k2, sec["lo"] or lo2
+                break
+        if n in secs:
+            raise IqError(f"{src}:{i + 1}: mục giải thích câu {n} lặp lại")
+        secs[n] = sec
+    if table and table_total[0]:
+        table["total"] = table_total[0]
+    return table, secs
+
+
+def iq_exam(qlines: list[str], alines: list[str], qsrc: str, asrc: str) -> dict:
+    """Ghép file câu hỏi với file đáp án. Lỗi nào cũng dừng đề này (IqError có file:dòng), không đoán đáp án."""
+    qs = iq_exam_questions(qlines, qsrc)
+    table, secs = iq_exam_answers(alines, asrc)
+    total_row = table.pop("total", None)
+    if not table and not any(s["ans"] for s in secs.values()):
+        raise IqError(f"{asrc}:1: không thấy bảng đáp án (cột Câu, Đáp án) hay dòng **Đáp án: x**")
+    if table and len(table) != len(qs):
+        raise IqError(f"{asrc}:{min(r['line'] for r in table.values())}: số câu không khớp: đề có {len(qs)} câu, "
+                      f"bảng đáp án có {len(table)} dòng")
+    extra = sorted(set(table) - {q["n"] for q in qs})
+    if extra:
+        raise IqError(f"{asrc}:{table[extra[0]]['line']}: bảng đáp án có câu {extra[0]} không có trong đề")
+    for q in qs:
+        row, sec = table.get(q["n"]), secs.get(q["n"])
+        ans = row["ans"] if row else (sec["ans"] if sec else None)
+        if row and sec and sec["ans"] and sec["ans"] != row["ans"]:
+            raise IqError(f"{asrc}:{sec['line']}: câu {q['n']}: bảng ghi {', '.join(row['ans'])}, "
+                          f"phần giải thích ghi {', '.join(sec['ans'])}")
+        if not ans:
+            raise IqError(f"{qsrc}:{q['line']}: câu {q['n']} thiếu đáp án trong {asrc}")
+        letters = [o[0] for o in q["opts"]]
+        bad = [a for a in ans if a not in letters]
+        if bad:
+            raise IqError(f"{asrc}:{(row or sec)['line']}: câu {q['n']}: đáp án {bad[0]} không có trong các lựa chọn "
+                          f"{', '.join(letters)}")
+        if len(ans) != q["sel"]:
+            raise IqError(f"{asrc}:{(row or sec)['line']}: câu {q['n']} yêu cầu chọn {q['sel']} đáp án nhưng đáp án có "
+                          f"{len(ans)} ({', '.join(ans)})")
+        q["ans"] = ans
+        q["k"] = (row or {}).get("k") or (sec or {}).get("k") or q["k"]
+        q["lo"] = (row or {}).get("lo") or (sec or {}).get("lo") or q["lo"]
+        q["ch"] = iq_chapter(q["lo"]) or q["ch"]
+        q["pts"] = (row or {}).get("pts", 1)
+        q["expl"] = sec["body"] if sec else []
+    total = sum(q["pts"] for q in qs)
+    if total_row and total_row[0] is not None and total_row[0] != total:
+        raise IqError(f"{asrc}:{total_row[1]}: dòng Tổng ghi {total_row[0]} điểm, cột Điểm cộng lại được {total}")
+    return {"qs": qs, "max": total}
+
+
+def iq_det_answers(det: list[str]) -> tuple[str, object] | None:
+    """Khối <details> ngay sau một câu: một đáp án (**Đáp án: x**) hay đáp án cả nhóm (bảng hoặc **Câu n: x**)."""
+    body = iq_strip_details(det)
+    multi = iq_answer_map(body)
+    if len(multi) >= 2:
+        return "multi", multi
+    for x in body:
+        am = ANS_LINE.search(x)
+        if am:
+            try:
+                return "single", (iq_letters(am.group(1), "bài"), body)
+            except IqError:
+                return None
+    return ("multi", multi) if multi else None
+
+
+def iq_answer_map(body: list[str]) -> dict[int, tuple[list[str], list[str]]]:
+    out: dict[int, tuple[list[str], list[str]]] = {}
+    for i, line in enumerate(body):  # bảng | Câu | Đáp án |
+        head = [fold(c).replace("*", "").strip() for c in split_row(line)] if line.strip().startswith("|") else []
+        if "cau" in head and any(c.startswith("dap an") for c in head):
+            ci, ai = head.index("cau"), next(k for k, c in enumerate(head) if c.startswith("dap an"))
+            for row in body[i + 2:]:
+                if not row.strip().startswith("|"):
+                    break
+                cells = split_row(row)
+                try:
+                    num = re.sub(r"[*\s]", "", cells[ci])
+                    if num.isdigit():
+                        out[int(num)] = (iq_letters(cells[ai], "bài"), [])
+                except (IqError, IndexError):
+                    pass
+            break
+    cur = None
+    for line in body:  # **Câu n: x** (giải thích theo sau tới câu kế)
+        m = ANS_CAU.match(line.strip())
+        if m:
+            n = int(m.group(1) or m.group(4))
+            try:
+                letters = iq_letters(m.group(2) or m.group(5), "bài")
+            except IqError:
+                cur = None
+                continue
+            rest = (m.group(3) or m.group(6) or "").strip()
+            cur = (letters, [rest] if rest else [])
+            out[n] = cur
+        elif cur is not None and not line.strip().startswith("|"):
+            cur[1].append(line)
+    return out
+
+
+def iq_practice(lines: list[str], src: str) -> tuple[list[str], list[dict]]:
+    """Câu luyện trong bài: câu nào tìm được đáp án thì thay bằng chỗ giữ để vẽ thành câu tương tác.
+    Một nhóm (các câu trong cùng mục ##) chỉ tương tác khi mọi câu trong nhóm đều có đáp án; thiếu thì giữ nguyên markdown."""
+    n = len(lines)
+
+    def det_end(j: int) -> int:
+        depth = 0
+        for k in range(j, n):
+            t = lines[k].strip()
+            if t.startswith("<details"):
+                depth += 1
+            if "</details>" in t:
+                depth -= 1
+                if depth <= 0:
+                    return k + 1
+        return n
+
+    blocks, shared, group, i = [], [], 0, 0
+    while i < n:
+        s = lines[i].strip()
+        if re.match(r"^#{1,2}\s", s):
+            group += 1
+        m = Q_HEAD.match(s)
+        if m:
+            j = i + 1
+            while j < n:
+                t = lines[j].strip()
+                if Q_HEAD.match(t) or re.match(r"^#{1,6}\s", t) or t.startswith("<details") or re.match(r"^(-{3,}|\*{3,})$", t):
+                    break
+                j += 1
+            k, lo = iq_head_meta(m.group(2))
+            blk = {"start": i, "end": j, "n": int(m.group(1)), "k": k, "lo": lo, "body": lines[i + 1:j], "group": group,
+                   "line": i + 1, "ans": None, "expl": []}
+            if j < n and lines[j].strip().startswith("<details"):
+                e = det_end(j)
+                got = iq_det_answers(lines[j:e])
+                if got and got[0] == "single":
+                    blk["ans"], blk["expl"] = got[1]
+                    blk["end"] = j = e
+            blocks.append(blk)
+            i = j
+            continue
+        if s.startswith("<details"):
+            e = det_end(i)
+            got = iq_det_answers(lines[i:e])
+            if got and got[0] == "multi":
+                shared.append({"start": i, "end": e, "ans": got[1], "group": group})
+            i = e
+            continue
+        i += 1
+    for sh in shared:
+        for blk in blocks:
+            if blk["group"] == sh["group"] and blk["ans"] is None and blk["n"] in sh["ans"]:
+                blk["ans"], blk["expl"] = sh["ans"][blk["n"]]
+                blk["shared"] = sh
+    ok_groups = set()
+    for g in {b["group"] for b in blocks}:
+        gb = [b for b in blocks if b["group"] == g]
+        good = True
+        for b in gb:
+            try:
+                b["q"] = iq_question(b["body"], src, b["line"] + 1)
+            except IqError:
+                good = False
+                continue
+            if not b["ans"] or any(a not in [o[0] for o in b["q"]["opts"]] for a in b["ans"]) or len(b["ans"]) != b["q"]["sel"]:
+                good = False
+        if good:
+            ok_groups.add(g)
+    drop: dict[int, int] = {}
+    qs = []
+    for b in blocks:
+        if b["group"] in ok_groups:
+            drop[b["start"]] = b["end"]
+            q = b["q"]
+            q.update(n=b["n"], k=b["k"], lo=b["lo"], ans=b["ans"], expl=b["expl"], idx=len(qs))
+            qs.append(q)
+    for sh in shared:
+        if sh["group"] in ok_groups and any(b.get("shared") is sh for b in blocks):
+            drop[sh["start"]] = sh["end"]
+    out, i, k = [], 0, 0
+    while i < n:
+        if i in drop:
+            if any(b["start"] == i for b in blocks if b["group"] in ok_groups):
+                out += ["", f"\ue000Q{k}\ue000", ""]
+                k += 1
+            i = drop[i]
+            continue
+        out.append(lines[i])
+        i += 1
+    return out, qs
+
+
+def iq_quiz(q: dict, anchor: str, qid: str, ctx: Ctx, exam: bool) -> str:
+    """Một câu trắc nghiệm: fieldset có radio (chọn 1) hoặc checkbox (chọn 2, 3). Đáp án nằm ở data-ans (trang tự học)."""
+    n, sel = q["n"], q["sel"]
+    typ = "checkbox" if sel > 1 else "radio"
+    tags = "".join(f'<span class="b ty">{esc(x)}</span>' for x in (q.get("k"), q.get("lo")) if x)
+    if exam:
+        tags = f'<span class="iqq-meta" hidden>{tags}</span>' if tags else ""
+    seltag = f'<span class="b iqsel">Chọn {sel} đáp án</span>' if sel > 1 else ""
+    opts = []
+    for letter, olines in q["opts"]:
+        iid = f"{anchor}-{letter}"
+        opts.append(f'<label class="iqo" for="{iid}"><input type="{typ}" id="{iid}" name="{anchor}" value="{letter}">'
+                    f'<span class="ol">{letter}<span class="sr">)</span></span><span class="ot">{iq_line(olines, ctx)}</span></label>')
+    ex = render_blocks(q.get("expl") or [], ctx) if q.get("expl") else ""
+    data = f'data-q="{qid}" data-n="{n}" data-ans="{",".join(q["ans"])}" data-sel="{sel}"'
+    if exam:
+        data += f' data-ch="{q.get("ch", 0)}" data-k="{q.get("k") or ""}" data-pts="{q.get("pts", 1)}"'
+    act = "" if exam else ('<div class="iqq-act"><button type="button" class="btn pri iqq-check" disabled>Kiểm tra</button>'
+                           '<button type="button" class="btn iqq-redo" hidden>Làm lại câu này</button></div>')
+    exh = f'<div class="iqq-ex"><p class="iqq-ext">Giải thích</p>{ex}</div>' if ex else ""
+    return (f'<fieldset class="iqq" id="{anchor}" {data}><legend class="iqq-h"><span class="qn" aria-hidden="true">{n}</span>'
+            f'<span class="sr">Câu {n}. </span>{tags}{seltag}</legend>'
+            f'<div class="iqq-stem">{render_blocks(q["stem"], ctx)}</div><div class="iqq-opts">{"".join(opts)}</div>'
+            f'<div class="iqq-tail">{render_blocks(q["tail"], ctx)}</div>{act}'
+            f'<div class="iqq-fb" hidden><p class="iqq-v" tabindex="-1"></p>{exh}</div></fieldset>')
+
+
+@dataclass
+class IqItem:
+    id: str
+    cert: str          # id chứng chỉ, vd ctfl
+    src: str           # đường dẫn trong repo istqb-study, vd foundation/ly-thuyet/ch01.md
+    title: str
+    kind: str          # khóa IQ_TYPES
+    lines: list[str]
+    chapters: list[int] = field(default_factory=list)
+    ks: list[str] = field(default_factory=list)
+    time: str = ""
+    summary: str = ""
+    nq: int = 0
+    exam: dict | None = None
+    alines: list[str] = field(default_factory=list)
+    html: str = ""
+    order: int = 0
+
+
+def iq_sources(args: list[str]) -> tuple[dict[str, Path], list[str]]:
+    """Mỗi --istqb là gốc repo (có foundation/, ct-ai/…) hoặc chính một thư mục chứng chỉ.
+    Một chứng chỉ có ở nhiều nơi: thư mục chứng chỉ chỉ định thẳng thắng gốc repo; cùng loại thì tham số sau thắng."""
+    found: dict[str, tuple[int, int, Path]] = {}
+    warn = []
+    for k, a in enumerate(args):
+        p = Path(a)
+        if not p.is_dir():
+            warn.append(f"--istqb {Path(a).name}: không phải thư mục, bỏ qua")
+            continue
+        if p.name in IQ_CERTS and (p / "00-thong-tin-ky-thi.md").is_file():
+            cand = [(p.name, p, 2)]
+        else:
+            cand = [(c, p / c, 1) for c in IQ_CERTS if (p / c / "00-thong-tin-ky-thi.md").is_file()]
+            if not cand:
+                warn.append(f"--istqb {p.name}: không có thư mục chứng chỉ nào ({', '.join(IQ_CERTS)}), bỏ qua")
+        for c, path, prio in cand:
+            if c not in found or (prio, k) >= found[c][:2]:
+                found[c] = (prio, k, path)
+    return {c: found[c][2] for c in IQ_CERTS if c in found}, warn
+
+
+def iq_facts(lines: list[str]) -> dict:
+    meta = meta_bullets(lines)
+    exam = meta.get("bai thi", "")
+    f: dict = {"q": 0, "pts": 0, "pass": 0, "of": 0, "min": 0, "ext": 0, "chapters": [], "official": ""}
+    m = re.search(r"(\d+)\s*câu", exam)
+    f["q"] = int(m.group(1)) if m else 0
+    m = re.search(r"(\d+)\s*điểm", exam)
+    f["pts"] = int(m.group(1)) if m else f["q"]
+    m = re.search(r"đạt\s*(\d+)\s*/\s*(\d+)", exam)
+    if m:
+        f["pass"], f["of"] = int(m.group(1)), int(m.group(2))
+    mins = [int(x) for x in re.findall(r"(\d+)\s*phút", exam)]
+    if mins:
+        f["min"] = mins[0]
+        f["ext"] = mins[1] if len(mins) > 1 and mins[1] > mins[0] else round(mins[0] * 1.25)
+    for i, line in enumerate(lines):
+        head = [fold(c).strip() for c in split_row(line)] if line.strip().startswith("|") else []
+        if head and head[0] == "chuong" and i + 1 < len(lines):
+            qi = next((k for k, c in enumerate(head) if c == "so cau"), None)
+            for row in lines[i + 2:]:
+                if not row.strip().startswith("|"):
+                    break
+                cells = split_row(row)
+                if cells and cells[0].strip().isdigit():
+                    cnt = re.sub(r"\D", "", cells[qi]) if qi is not None and qi < len(cells) else ""
+                    f["chapters"].append((int(cells[0]), re.sub(r"[`*]", "", cells[1]) if len(cells) > 1 else "",
+                                          int(cnt) if cnt else 0))
+            break
+    for line in lines:
+        m = re.search(r"https://istqb\.org/certifications/[^\s)>]+", line)
+        if m:
+            f["official"] = m.group(0).rstrip(".,")
+            break
+    return f
+
+
+def iq_meta_item(it: IqItem) -> None:
+    meta = meta_bullets(it.lines)
+    loai = slug(meta.get("loai", ""))
+    if loai in IQ_TYPES:
+        it.kind = loai
+    chs = [int(x) for x in re.findall(r"\d+", meta.get("chuong", ""))]
+    if not chs:
+        m = re.match(r"ch(\d+)", Path(it.src).name)
+        chs = [int(m.group(1))] if m else []
+    lo_text = " ".join(meta.get(k, "") for k in ("lo", "learning objective", "learning objectives"))
+    if not chs:
+        chs = sorted({iq_chapter(x) for x in LO_RE.findall(lo_text)} - {0})
+    it.chapters = sorted(set(chs))
+    ks = set(f"K{x}" for x in K_RE.findall(lo_text))
+    for line in it.lines:
+        m = Q_HEAD.match(line.strip())
+        if m:
+            ks |= set(f"K{x}" for x in K_RE.findall(m.group(2)))
+    it.ks = sorted(ks)
+    m = re.search(r"(\d+(?:\s*[–-]\s*\d+)?)\s*phút", meta.get("thoi gian", "") or meta.get("thoi luong", ""))
+    if m:
+        it.time = re.sub(r"\s+", "", m.group(1)) + " phút"
+    it.summary = first_para(it.lines)
+
+
+def iq_read(path: Path) -> list[str]:
+    """Đọc file nội dung, chuẩn hóa Unicode NFC (một số file có dấu tổ hợp rời, font serif vẽ lệch dấu)."""
+    return unicodedata.normalize("NFC", path.read_text(encoding="utf-8")).splitlines()
+
+
+def iq_collect(sources: dict[str, Path]) -> tuple[list[dict], list[str]]:
+    certs, warn = [], []
+    for folder, root in sources.items():
+        cid, code, name, _l, _d = IQ_CERTS[folder]
+        info_lines = iq_read(root / "00-thong-tin-ky-thi.md")
+        cert = {"folder": folder, "id": cid, "code": code, "name": name, "facts": iq_facts(info_lines), "items": [],
+                "skipped": [], "en_only": []}
+        files = []
+        for p in sorted(root.rglob("*.md")):
+            rel = p.relative_to(root).as_posix()
+            parts = rel.split("/")
+            if len(parts) > 2 or p.name in IQ_SKIP or parts[0] in IQ_SKIP_DIRS or p.name.endswith("-dap-an.md"):
+                continue
+            if parts[0] == "de-thi-thu" and not re.match(r"de-\d+\.md$", p.name):
+                continue
+            if len(parts) == 2 and parts[0] not in IQ_FOLDER_TYPE:
+                continue
+            top = parts[0] if len(parts) == 2 else p.name
+            files.append(((IQ_ORDER.index(top) if top in IQ_ORDER else len(IQ_ORDER)), rel, p))
+        for k, (_, rel, p) in enumerate(sorted(files)):
+            lines = iq_read(p)
+            if not any(x.strip() for x in lines):
+                continue
+            parts = rel.split("/")
+            kind = IQ_FOLDER_TYPE.get(parts[0], "on-nhanh") if len(parts) == 2 else "on-nhanh"
+            lid = f"istqb-{cid}." + ".".join(slug(x) for x in rel[:-3].split("/"))
+            it = IqItem(lid, cid, f"{folder}/{rel}", re.sub(r"^#+\s*", "", lines[0]).strip() if lines[0].startswith("#") else p.stem,
+                        kind, lines, order=k)
+            iq_meta_item(it)
+            if kind == "de-thi-thu":
+                ans = p.with_name(p.stem + "-dap-an.md")
+                if not ans.is_file():
+                    msg = f"{folder}/{rel}:1: thiếu file đáp án {ans.name}"
+                    warn.append(f"bỏ đề thi thử {msg}")
+                    cert["skipped"].append(msg)
+                    continue
+                it.alines = iq_read(ans)
+                try:
+                    it.exam = iq_exam(lines, it.alines, f"{folder}/{rel}", f"{folder}/{rel[:-3]}-dap-an.md")
+                except IqError as e:
+                    warn.append(f"bỏ đề thi thử {e}")
+                    cert["skipped"].append(str(e))
+                    continue
+                it.chapters = sorted({q["ch"] for q in it.exam["qs"]} - {0})
+                it.ks = sorted({q["k"] for q in it.exam["qs"] if q["k"]})
+                it.nq = len(it.exam["qs"])
+                if f := cert["facts"]:
+                    it.time = f"{f['min']} phút" if f["min"] else ""
+            if not any(x.rstrip().endswith("<br>") for x in lines + it.alines) and (
+                    kind in ("luyen-tap", "de-thi-thu") or any(Q_HEAD.match(x.strip()) for x in lines)):
+                cert["en_only"].append(f"{folder}/{rel}")
+            cert["items"].append(it)
+        certs.append(cert)
+    return certs, warn
+
+
+def iq_badges(it: IqItem) -> str:
+    out = [f'<span class="b iqk-{it.kind}">{IQ_TYPES[it.kind]}</span>']
+    if it.chapters:
+        out.append(f'<span class="b ty">Chương {", ".join(str(c) for c in it.chapters)}</span>'
+                   if len(it.chapters) <= 3 else '<span class="b ty">Nhiều chương</span>')
+    if it.ks and it.kind != "de-thi-thu":
+        out.append(f'<span class="b ty">{" ".join(it.ks)}</span>')
+    if it.nq:
+        out.append(f'<span class="b ty">{it.nq} câu{" luyện" if it.kind != "de-thi-thu" else ""}</span>')
+    if it.time:
+        out.append(f'<span class="b tm">{esc(it.time)}</span>')
+    return "".join(out)
+
+
+def iq_render(certs: list[dict]) -> list[str]:
+    """Render nội dung mọi bài ISTQB thành HTML (chưa chuyển sang cây). Trả cảnh báo."""
+    link_map: dict[str, str] = {}
+    for c in certs:
+        for it in c["items"]:
+            link_map[it.src] = it.id
+            if it.exam:
+                link_map[it.src[:-3] + "-dap-an.md"] = it.id
+    anchor_map: dict[tuple[str, str], str] = {}
+    for c in certs:
+        for it in c["items"]:
+            cx = Ctx(it.src, {}, {}, it.id)
+            for line in it.lines:
+                m = re.match(r"^(#{1,6})\s+(.*?)\s*#*$", line.strip())
+                if m:
+                    anchor_map.setdefault((it.src, slug(m.group(2))), cx.heading_id(m.group(2)))
+    for c in certs:
+        items = c["items"]
+        for k, it in enumerate(items):
+            ctx = Ctx(it.src, link_map, anchor_map, it.id)
+            ctx.bilingual, ctx.ext_ok = True, iq_ext_ok
+            body = it.lines[1:] if it.lines and it.lines[0].startswith("#") else it.lines
+            top, kept = True, []
+            for line in body:  # khối metadata đầu bài đã thành nhãn: bỏ dòng Chứng chỉ / Chương / Loại / Thời gian
+                if line.startswith("## "):
+                    top = False
+                mm = re.match(r"^-\s+\*\*(.+?)\*\*:", line.strip()) if top else None
+                if mm and fold(mm.group(1)) in ("chung chi", "chuong", "loai", "thoi gian"):
+                    continue
+                kept.append(line)
+            if it.exam:
+                it.html = iq_exam_html(c, it, ctx, kept)
+                continue
+            lines2, qs = iq_practice(kept, it.src)
+            it.nq = len(qs)
+            html_body = render_blocks(lines2, ctx)
+            for q in qs:
+                anchor = f"{it.id}--q{q['idx'] + 1}"
+                html_body = html_body.replace(f"<p>\ue000Q{q['idx']}\ue000</p>",
+                                              iq_quiz(q, anchor, f"{it.id}.q{q['idx'] + 1}", ctx, False), 1)
+            html_body = iq_xp(html_body)
+            if "\ue000" in html_body:
+                html_body = re.sub(r"\ue000Q\d+\ue000", "", html_body)
+            toc = [h for h in ctx.headings if h[0] in (2, 3)]
+            it.html = iq_doc_html(c, it, html_body, toc, items[k - 1] if k else None, items[k + 1] if k + 1 < len(items) else None)
+    return []
+
+
+XP_RE = re.compile(r"<blockquote><p><strong>Kinh nghiệm thực tế \(không phải nội dung syllabus\):?</strong>:?\s*(.*?)</blockquote>", re.S)
+
+
+def iq_xp(html_s: str) -> str:
+    """Ghi chú kinh nghiệm (> **Kinh nghiệm thực tế (không phải nội dung syllabus):** …) thành khung riêng, khác hẳn nội dung
+    syllabus: nền kẻ sọc, nhãn "Ngoài syllabus", để người học không nhầm là kiến thức thi."""
+    def rep(m: re.Match) -> str:
+        body = m.group(1)
+        if body[:1].islower():
+            body = body[0].upper() + body[1:]
+        return (f'<aside class="callout co-xp" aria-label="Kinh nghiệm thực tế, không phải nội dung syllabus">'
+                f'<p class="co-t">{ico("bulb")}Kinh nghiệm thực tế <span class="xptag">Ngoài syllabus · không dùng để trả lời đề</span></p>'
+                f'<p>{body}</aside>')
+    return XP_RE.sub(rep, html_s)
+
+
+def iq_doc_html(c: dict, it: IqItem, body: str, toc: list, prev: IqItem | None, nxt: IqItem | None) -> str:
+    tlinks = "".join(f'<li class="l{lv}"><a href="#{hid}">{esc(re.sub(r"[`*]", "", tx))}</a></li>' for lv, tx, hid in toc)
+    tnav = (f'<nav class="toc" aria-label="Mục lục bài"><h2>{ico("list")}Trong bài</h2><ul>{tlinks}</ul></nav>'
+            if tlinks else "<span></span>")
+    mtoc = (f'<details class="iqtoc"><summary>{ico("list")}Mục lục bài</summary><ul>{tlinks}</ul></details>' if tlinks else "")
+    score = f'<p class="iqscore" aria-live="off"></p>' if it.nq else ""
+    pager = []
+    for lab, x, cls in (("← Bài trước", prev, ""), ("Bài sau →", nxt, " r")):
+        pager.append(f'<a class="pg{cls}" href="#{x.id}"><span class="meta">{lab}</span>{esc(x.title)}</a>' if x else "<span></span>")
+    return (f'<div class="lesson iqlesson" data-topic="istqb-{c["id"]}"><article aria-labelledby="h-{it.id}">'
+            f'<header class="lhead">{iq_ico("seal", "i wm")}'
+            f'<p class="ltopic"><span class="tico">{iq_ico("seal")}</span>{esc(c["code"])} · {IQ_TYPES[it.kind]}</p>'
+            f'<h1 id="h-{it.id}" tabindex="-1">{esc(it.title)}</h1><div class="badges">{iq_badges(it)}</div></header>'
+            f'{mtoc}{score}{body}'
+            f'<div class="donebox iqdone"><div class="dq"><p>Đọc xong bài này? Đánh dấu để theo dõi tiến độ {esc(c["code"])}.</p>'
+            f'<button type="button" class="iqread" data-id="{it.id}" aria-pressed="false">{ico("checkc")}'
+            '<span class="t">Đánh dấu đã đọc</span></button></div></div>'
+            f'<p class="meta src">File trong repo istqb-study: <code>{esc(it.src)}</code></p>'
+            f'<nav class="pager iqpager" aria-label="Chuyển bài">{"".join(pager)}</nav></article>{tnav}</div>')
+
+
+def iq_exam_html(c: dict, it: IqItem, ctx: Ctx, kept: list[str]) -> str:
+    f, ex = c["facts"], it.exam
+    total = ex["max"]
+    pass_pts = iq_pass(f, total)
+    qs = "".join(iq_quiz(q, f"{it.id}--q{q['n']}", f"{it.id}.q{q['n']}", ctx, True) for q in ex["qs"])
+    pts_note = f" · {total} điểm" if total != len(ex["qs"]) else ""
+    mins, ext = f["min"] or 60, f["ext"] or round((f["min"] or 60) * 1.25)
+    return (f'<div class="lesson solo iqexam" data-topic="istqb-{c["id"]}" data-exam="{it.id}"><article aria-labelledby="h-{it.id}">'
+            f'<header class="lhead">{iq_ico("timer", "i wm")}'
+            f'<p class="ltopic"><span class="tico">{iq_ico("timer")}</span>{esc(c["code"])} · Đề thi thử</p>'
+            f'<h1 id="h-{it.id}" tabindex="-1">{esc(it.title)}</h1><div class="badges">{iq_badges(it)}</div></header>'
+            '<div class="iqx-res" tabindex="-1" hidden></div><div class="iqx-intro"><ul class="iqfacts">'
+            f'<li>{len(ex["qs"])} câu{pts_note}</li><li>Đỗ khi đạt {pass_pts}/{total} điểm</li>'
+            f'<li>{mins} phút, {ext} phút nếu chọn +25 %</li></ul>'
+            '<p>Làm như thi thật: chọn đáp án cho mọi câu, không xem giải thích, hết giờ thì bài tự nộp. Câu "Select TWO options" '
+            'phải chọn đúng cả hai lựa chọn mới được điểm. Nộp xong mới thấy điểm, đỗ hay chưa, điểm theo chương và K-level, '
+            'rồi xem lại từng câu kèm giải thích.</p>'
+            '<fieldset class="iqx-time"><legend>Thời gian làm bài</legend>'
+            f'<label><input type="radio" name="iqx-time-{it.id}" value="std" checked> {mins} phút</label>'
+            f'<label><input type="radio" name="iqx-time-{it.id}" value="ext"> {ext} phút (+25 %, khi thi bằng ngôn ngữ không phải '
+            'tiếng mẹ đẻ)</label></fieldset><p class="iqx-resume meta" hidden></p>'
+            f'<div class="dact"><button type="button" class="btn pri iqx-start">{iq_ico("timer")}Bắt đầu thi</button></div>'
+            '<div class="iqx-hist"></div></div>'
+            '<div class="iqx-run" hidden><div class="iqx-bar" role="region" aria-label="Thời gian và nộp bài">'
+            f'<span class="iqx-tw">{iq_ico("timer")}<span class="iqx-tl">Còn lại</span> '
+            '<span class="iqx-timer" role="timer" aria-live="off" aria-atomic="true">--:--</span></span>'
+            '<span class="iqx-count"></span><button type="button" class="btn pri iqx-submit">Nộp bài</button>'
+            '<button type="button" class="btn iqx-back" hidden>Về kết quả</button></div>'
+            '<nav class="iqx-nav" aria-label="Chuyển nhanh tới câu"></nav>'
+            f'<div class="iqx-qs">{qs}</div></div>'
+            f'<p class="meta src">File trong repo istqb-study: <code>{esc(it.src)}</code> và '
+            f'<code>{esc(it.src[:-3])}-dap-an.md</code></p></article><span></span></div>')
+
+
+def iq_pass(f: dict, total: int) -> int:
+    """Điểm cần để đỗ: theo tỉ lệ của bài thi thật (vd 26/40, 29/44), quy ra số điểm của đề này."""
+    if f["pass"] and f["of"]:
+        if total == f["of"]:
+            return f["pass"]
+        return -(-f["pass"] * total // f["of"])
+    return -(-65 * total // 100)
+
+
+def iq_ico(name: str, cls: str = "i") -> str:
+    return f'<svg class="{cls}" aria-hidden="true"><use href="#iqi-{name}"/></svg>'
+
+
+def iq_sprite() -> str:
+    return ('<svg class="sprite" aria-hidden="true" focusable="false"><defs>'
+            + "".join(f'<symbol id="iqi-{k}" viewBox="0 0 24 24">{v}</symbol>' for k, v in IQ_ICONS.items())
+            + "</defs></svg>")
+
+
+def iq_views_html(certs: list[dict]) -> str:
+    """Trang chủ ISTQB, trang từng chứng chỉ (tĩnh, JS chỉ lọc và tô tiến độ) và khung bài (JS dựng từ file dữ liệu)."""
+    cards = []
+    for c in certs:
+        f = c["facts"]
+        exams = [x for x in c["items"] if x.exam]
+        lessons = [x for x in c["items"] if not x.exam]
+        pts = f" · {f['pts']} điểm" if f["pts"] and f["pts"] != f["q"] else ""
+        facts = (f'<li>{f["q"]} câu{pts}</li><li>Đỗ: {f["pass"]}/{f["of"]} ({100 * f["pass"] // f["of"]} %)</li>'
+                 if f["of"] else "") + (f'<li>{f["min"]} phút · {f["ext"]} phút (+25 %)</li>' if f["min"] else "")
+        cards.append(
+            f'<article class="iqcert" data-topic="istqb-{c["id"]}"><span class="iqseal">{iq_ico("seal")}</span>'
+            f'<h2><a href="#istqb-{c["id"]}"><span class="iqcode">{esc(c["code"])}</span>'
+            f'<span class="iqname">{esc(c["name"])}</span></a></h2><ul class="iqfacts">{facts}</ul>'
+            f'<p class="iqmeta">{len(lessons)} bài · {len(exams)} đề thi thử'
+            f'{" · đang soạn nội dung" if len(lessons) <= 1 and not exams else ""}</p>'
+            f'<p class="iqprog" data-cert="{c["id"]}">Chưa bắt đầu</p></article>')
+    official = " · ".join(f'<a href="{esc(c["facts"]["official"])}" rel="noopener" target="_blank">{esc(c["code"])} trên istqb.org</a>'
+                          for c in certs if c["facts"]["official"])
+    home = (f'<section class="iqv" id="iqv-home" hidden><div class="iqhero">{IQ_ART}<div>'
+            f'<p class="iqkick">{iq_ico("seal")}Khu luyện thi riêng</p><h1 id="iqh-home" tabindex="-1">Luyện thi chứng chỉ ISTQB</h1>'
+            '<p class="lead">Lý thuyết theo learning objective, câu luyện có giải thích và đề thi thử bấm giờ cho từng chứng chỉ. '
+            'Câu hỏi viết song ngữ: tiếng Anh như đề thật, tiếng Việt ngay dưới. Khu này tách khỏi các bài QA: '
+            'không tính vào lộ trình học và số bài đã đọc ở trang chính.</p></div></div>'
+            f'<div class="iqcerts">{"".join(cards)}</div>'
+            f'<p class="meta iqsrc">Nội dung lấy từ repo <a href="{IQ_REPO_URL}" rel="noopener" target="_blank">istqb-study trên GitHub</a>; '
+            f'câu hỏi tự soạn theo learning objective, không chép đề chính thức. Trang chính thức: {official}.</p></section>')
+    views = [home]
+    for c in certs:
+        f = c["facts"]
+        items = c["items"]
+        chs = [ch for ch in f["chapters"]] or [(n, "", 0) for n in sorted({x for it in items for x in it.chapters})]
+        ks = sorted({k for it in items for k in it.ks})
+        kinds = [k for k in IQ_TYPES if any(it.kind == k for it in items)]
+
+        def chip(g: str, v: str, label: str, cnt: int) -> str:
+            return (f'<button type="button" class="iqchip" data-g="{g}" data-v="{v}" aria-pressed="false">{ico("check", "i ck")}'
+                    f'{esc(label)}<span class="c"><span class="sr">, </span>{cnt}<span class="sr"> mục</span></span></button>')
+        ch_chips = "".join(chip("ch", str(n), f"Chương {n}", sum(1 for it in items if n in it.chapters)) for n, _t, _q in chs)
+        k_chips = "".join(chip("k", k, k, sum(1 for it in items if k in it.ks)) for k in ks)
+        t_chips = "".join(chip("kind", k, IQ_TYPES[k], sum(1 for it in items if it.kind == k)) for k in kinds)
+        cards = []
+        for it in items:
+            cards.append(f'<a class="iqcard" href="#{it.id}" data-id="{it.id}" data-ch="{" ".join(map(str, it.chapters))}" '
+                         f'data-k="{" ".join(it.ks)}" data-kind="{it.kind}"><h3>{esc(it.title)}</h3>'
+                         f'<p>{esc(it.summary)}</p><div class="badges">{iq_badges(it)}'
+                         '<span class="b rd" hidden>Đã đọc</span><span class="b iqbest" hidden></span></div></a>')
+        chap_rows = "".join(f'<li><span class="qn" aria-hidden="true">{n}</span><span>Chương {n}{": " + esc(t) if t else ""}</span>'
+                            f'{f"<span class=meta>{q} câu</span>" if q else ""}</li>' for n, t, q in f["chapters"])
+        groups = "".join(f'<div class="fg"><h2 id="iqfg-{c["id"]}-{g}">{lab}</h2><div class="chips" role="group" '
+                         f'aria-labelledby="iqfg-{c["id"]}-{g}">{chips}</div></div>'
+                         for g, lab, chips in (("ch", "Chương", ch_chips), ("k", "K-level", k_chips), ("kind", "Loại", t_chips)) if chips)
+        skipped = (f'<p class="meta iqskip">{len(c["skipped"])} đề thi thử đang tạm ẩn vì file đề hoặc đáp án chưa đọc được.</p>'
+                   if c["skipped"] else "")
+        pts = f" · {f['pts']} điểm" if f["pts"] and f["pts"] != f["q"] else ""
+        facts = (f'<span class="b iqfact">{f["q"]} câu{pts}</span>' if f["q"] else "") + (
+            f'<span class="b iqfact">Đỗ {f["pass"]}/{f["of"]}</span>' if f["of"] else "") + (
+            f'<span class="b tm">{f["min"]} phút · +25 %: {f["ext"]} phút</span>' if f["min"] else "")
+        off = (f'<p class="iqoff"><a href="{esc(f["official"])}" rel="noopener" target="_blank">Trang chính thức {esc(c["code"])} '
+               'trên istqb.org</a> (syllabus, đề mẫu, cấu trúc đề)</p>' if f["official"] else "")
+        views.append(
+            f'<section class="iqv iqcertv" id="iqv-{c["id"]}" data-cert="{c["id"]}" data-topic="istqb-{c["id"]}" hidden>'
+            f'<header class="lhead">{iq_ico("seal", "i wm")}<p class="ltopic"><span class="tico">{iq_ico("seal")}</span>{esc(c["name"])}</p>'
+            f'<h1 id="iqh-{c["id"]}" tabindex="-1">{esc(c["code"])}</h1><div class="badges">{facts}</div>{off}'
+            f'<p class="iqprog" data-cert="{c["id"]}"></p></header>'
+            f'<details class="reviewbox iqwrong" hidden><summary>{iq_ico("xmark")}<span class="rt">Câu sai cần xem lại</span>'
+            f'{ico("chev", "i chev")}</summary><div class="rvbody"><p class="meta">Câu luyện bạn trả lời sai và câu sai ở lượt thi thử '
+            'gần nhất. Làm lại đúng thì câu luyện tự rời danh sách.</p><ol class="iqwlist"></ol></div></details>'
+            + (f'<details class="iqchap"><summary>Cấu trúc đề theo chương</summary><ol role="list">{chap_rows}</ol></details>'
+               if chap_rows else "")
+            + f'<div class="iqfilters">{groups}<button type="button" class="reset iqreset">Bỏ lọc</button></div>'
+            f'<p class="iqcnt" role="status" aria-live="polite"></p>{skipped}'
+            f'<div class="grid iqgrid">{"".join(cards)}</div>'
+            f'<div class="empty-state iqnone" hidden>{mascot()}<p><strong>Chưa có mục nào khớp bộ lọc.</strong></p></div></section>')
+    views.append('<section class="iqv" id="iqv-doc" hidden></section>')
+    return "".join(views)
+
+
+def iq_bar_html() -> str:
+    return ('<div class="iqbar" id="iqbar" hidden><nav class="iqcrumb" aria-label="Khu ISTQB"></nav>'
+            f'<fieldset class="iqlang"><legend>{iq_ico("lang")}Câu hỏi</legend>'
+            '<label><input type="radio" name="iql" value="both" checked><span>EN + VI</span></label>'
+            '<label><input type="radio" name="iql" value="en"><span>Chỉ EN</span></label>'
+            '<label><input type="radio" name="iql" value="vi"><span>Chỉ VI</span></label></fieldset></div>')
+
+
+def iq_promo_html(certs: list[dict]) -> str:
+    codes = ", ".join(c["code"].split(" ")[0] for c in certs)
+    return (f'<a class="iqpromo" href="#istqb"><span class="iqseal">{iq_ico("seal")}</span><span class="iqpt">'
+            f'<span class="k">Khu riêng</span><strong>Luyện thi ISTQB</strong>'
+            f'<span class="meta">{codes} · đề thi thử bấm giờ · câu hỏi song ngữ Anh–Việt</span></span>'
+            f'<span class="go" aria-hidden="true">{ico("arrow")}</span></a>')
+
+
+class _Tree(HTMLParser):
+    """HTML do chính generator sinh ra -> cây JSON [tag, {thuộc tính} | 0, con…] để JS dựng bằng createElement."""
+    VOID = {"br", "img", "hr", "input", "wbr", "col", "source"}
+    BANNED = {"script", "style", "iframe", "object", "embed", "form", "base", "meta", "link", "frame"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.root: list = ["#", 0]
+        self.stack = [self.root]
+
+    def _node(self, tag: str, attrs: list) -> list:
+        if tag in self.BANNED:
+            raise SystemExit(f"LỖI: nội dung ISTQB sinh ra thẻ <{tag}>")
+        a = {}
+        for k, v in attrs:
+            v = v or ""
+            if k.startswith("on") or re.match(r"\s*(?:javascript|data|vbscript):", v, re.I) and k in ("href", "src"):
+                raise SystemExit(f"LỖI: nội dung ISTQB có thuộc tính không an toàn {k}={v[:40]}")
+            a[k] = v
+        return [tag, a or 0]
+
+    def handle_starttag(self, tag, attrs):
+        node = self._node(tag, attrs)
+        self.stack[-1].append(node)
+        if tag not in self.VOID:
+            self.stack.append(node)
+
+    def handle_startendtag(self, tag, attrs):
+        self.stack[-1].append(self._node(tag, attrs))
+
+    def handle_endtag(self, tag):
+        for k in range(len(self.stack) - 1, 0, -1):
+            if self.stack[k][0] == tag:
+                del self.stack[k:]
+                return
+
+    def handle_data(self, data):
+        if not data:
+            return
+        top = self.stack[-1]
+        if len(top) > 2 and isinstance(top[-1], str):
+            top[-1] += data
+        else:
+            top.append(data)
+
+
+def iq_tree(html_s: str) -> list:
+    t = _Tree()
+    t.feed(html_s)
+    t.close()
+    return t.root[2:]
+
+
+def iq_build(sources: dict[str, Path]) -> tuple[dict, list[str]]:
+    """Gom, render, chia file dữ liệu cho mục ISTQB. Trả {certs, views, manifest, files {đường dẫn: nội dung}, html_all}."""
+    certs, warn = iq_collect(sources)
+    iq_render(certs)
+    manifest = {"certs": {}, "items": {}, "exams": {}}
+    files, html_all = {}, []
+    for c in certs:
+        f = c["facts"]
+        manifest["certs"][c["id"]] = {"code": c["code"]}
+        for it in c["items"]:
+            it.html = iq_xp(it.html)
+            rel = f"istqb/{c['id']}/{it.id.split('.', 1)[1]}.js"  # mỗi bài một file nhỏ: mở bài nào tải bài đó
+            body = json.dumps(iq_tree(it.html), ensure_ascii=False, separators=(",", ":"))
+            files[rel] = f'window.IQD=window.IQD||{{}};window.IQD["{it.id}"]={body};\n'
+            html_all.append(it.html)
+            manifest["items"][it.id] = {"c": c["id"], "t": it.title, "k": it.kind, "n": it.nq, "f": rel}
+            if it.exam:
+                total = it.exam["max"]
+                manifest["exams"][it.id] = {"c": c["id"], "n": len(it.exam["qs"]), "m": total, "p": iq_pass(f, total),
+                                            "min": f["min"] or 60, "ext": f["ext"] or round((f["min"] or 60) * 1.25)}
+    return {"certs": certs, "manifest": manifest, "files": files, "html": "".join(html_all), "warn": warn}
+
+
 def runon_paras(page: str) -> list[str]:
     """Đoạn văn chứa danh sách bị dính (mẫu "Rủi ro: - a - b"): dấu hiệu bộ chuyển markdown bỏ sót danh sách."""
     out = []
@@ -2092,9 +3421,9 @@ def runon_paras(page: str) -> list[str]:
     return out
 
 
-def csp() -> str:
-    # style 'unsafe-inline': Mermaid chèn <style> vào SVG; script chỉ cho JS nội tuyến (băm) và file vendor cùng nguồn
-    return (f"default-src 'none'; script-src '{sha(JS)}' 'self'; style-src 'self' 'unsafe-inline'; "
+def csp(js: str | None = None) -> str:
+    # style 'unsafe-inline': Mermaid chèn <style> vào SVG; script chỉ cho JS nội tuyến (băm), file vendor và istqb/*.js cùng nguồn
+    return (f"default-src 'none'; script-src '{sha(js if js is not None else page_js(None))}' 'self'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data:; font-src 'self' data:; base-uri 'none'; form-action 'none'")
 
 
@@ -2203,10 +3532,14 @@ def parser_selftest() -> list[tuple]:
     if not node:
         print("bỏ qua kiểm bộ đọc mã nhập: không có node trong PATH")
         return []
-    code = JS[JS.index("/*PARSE*/"):JS.index("/*ENDPARSE*/")]
+    js = page_js(IQ_DUMMY)  # bản có ISTQB: phần đọc mã nhập gồm cả mục "iq"; phần cũ phải chạy như trước
+    code = js[js.index("/*PARSE*/"):js.index("/*ENDPARSE*/")]
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "parser_test.js"
         f.write_text(code + PARSER_TEST_JS, encoding="utf-8")
+        f2 = Path(tmp) / "iq_parser_test.js"
+        f2.write_text(code + "const known = Object.assign(Object.create(null), {'t.a': 1});\n" + IQ_PARSER_TEST_JS, encoding="utf-8")
+        res2 = subprocess.run([node, str(f2)], capture_output=True, text=True, encoding="utf-8", timeout=60)
         res = subprocess.run([node, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=60)
     try:
         got = json.loads(res.stdout.strip().splitlines()[-1])
@@ -2218,7 +3551,74 @@ def parser_selftest() -> list[tuple]:
            "wrongtype": rej, "badversion": rej, "array": rej, "toomany": rej, "badzip": rej, "bombSmall": True, "bomb": rej,
            "proto": [["t.a"], {"t.a": [2]}, 11, True], "otherApp": rej,
            "file": [["t.b"], {"t.a": [0]}, {"t.a": [3]}]}
-    return [((k, got.get(k, got.get("fatal"))), (k, v)) for k, v in exp.items()]
+    try:
+        got2 = json.loads(res2.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        got2 = {"fatal": (res2.stdout + res2.stderr)[:300]}
+    exp2 = {"iqRoundtrip": [["t.a"], ["istqb-ctfl.ly-thuyet.ch01"], ["istqb-ctfl.ly-thuyet.ch01.q3"], ["istqb-ctfl.de-thi-thu.de-01"], 1, 4],
+            "iqOld": True, "iqBad": "rejected"}
+    return ([((k, got.get(k, got.get("fatal"))), (k, v)) for k, v in exp.items()]
+            + [((k, got2.get(k, got2.get("fatal"))), (k, v)) for k, v in exp2.items()])
+
+
+IQ_DUMMY = {"certs": {}, "items": {}, "exams": {}}
+
+
+def iq_selftest() -> list[tuple]:
+    """Bộ đọc đề thi thử ISTQB: một đáp án, chọn hai, thiếu đáp án, lệch số câu; song ngữ; khung kinh nghiệm; link ngoài."""
+    def q(n: int, opts: str = "abcd", sel: str = "ONE") -> list[str]:
+        out = [f"**Câu {n}**", "", f"Question {n}?<br>", f"*Câu hỏi {n}?*", ""]
+        for o in opts:
+            out += [f"{o}) Option {o}<br>", f"*Lựa chọn {o}*", ""]
+        return out + [f"Select {sel} option{'s' if sel != 'ONE' else ''}.<br>", "*Chọn đáp án.*", ""]
+
+    def table(rows: list[tuple]) -> list[str]:
+        return ["# Đáp án", "", "| Câu | Đáp án | LO | K |", "|---|---|---|---|"] + [f"| {n} | {a} | FL-{n}.1.1 | K2 |" for n, a in rows]
+
+    def run(qs: list[str], ans: list[str]) -> object:
+        try:
+            e = iq_exam(["# Đề", "## Chương 1: A"] + qs, ans, "de-99.md", "de-99-dap-an.md")
+            return [(x["n"], x["ans"], x["sel"], x["ch"], x["k"]) for x in e["qs"]]
+        except IqError as err:
+            return "lỗi: " + str(err)
+    out = [
+        (run(q(1) + q(2), table([(1, "c"), (2, "a")])), [(1, ["c"], 1, 1, "K2"), (2, ["a"], 1, 2, "K2")]),
+        (run(q(1, "abcde", "TWO"), table([(1, "b, e")])), [(1, ["b", "e"], 2, 1, "K2")]),
+    ]
+    miss = run(q(1) + q(2), table([(1, "c")]))
+    out.append((isinstance(miss, str) and miss.startswith("lỗi: de-99-dap-an.md:5: số câu không khớp"), True))
+    miss2 = run(q(1) + q(2), ["### Câu 1 (FL-1.1.1, K1)", "**Đáp án: c**"])
+    out.append((isinstance(miss2, str) and "de-99.md:" in miss2 and "câu 2 thiếu đáp án" in miss2, True))
+    more = run(q(1), table([(1, "a"), (2, "b")]))
+    out.append((isinstance(more, str) and "đề có 1 câu, bảng đáp án có 2 dòng" in more, True))
+    two_one = run(q(1, "abcde", "TWO"), table([(1, "b")]))
+    out.append((isinstance(two_one, str) and "yêu cầu chọn 2" in two_one, True))
+    conflict = run(q(1), table([(1, "a")]) + ["", "### Câu 1 (FL-1.1.1, K2)", "", "**Đáp án: b**"])
+    out.append((isinstance(conflict, str) and "bảng ghi a, phần giải thích ghi b" in conflict, True))
+    # điểm theo câu (cột Điểm) và dòng Tổng ở cuối bảng, như đề CTAL-TA / CTAL-TAE
+    wt = ["| Câu | Đáp án | K | LO | Điểm |", "|---|---|---|---|---|", "| 1 | c | K3 | TA-3.1.1 | 2 |", "| 2 | a | K2 | TA-1.1.1 | 1 |"]
+    try:
+        e = iq_exam(q(1) + q(2), wt + ["| **Tổng** | | | | **3** |"], "de-99.md", "de-99-dap-an.md")
+        out.append(((e["max"], [x["pts"] for x in e["qs"]], [x["ch"] for x in e["qs"]]), (3, [2, 1], [3, 1])))
+    except IqError as err:
+        out.append((str(err), "đọc được đề có cột Điểm"))
+    bad_total = run(q(1) + q(2), wt + ["| Tổng | | | | 5 |"])
+    out.append((isinstance(bad_total, str) and "dòng Tổng ghi 5 điểm, cột Điểm cộng lại được 3" in bad_total, True))
+    ctx = Ctx("foundation/x.md", {}, {}, "t")
+    ctx.bilingual, ctx.ext_ok = True, iq_ext_ok
+    out.append((render_blocks(["Which one?<br>", "*Cái nào?*"], ctx),
+                '<p class="bi"><span class="en" lang="en">Which one?</span><span class="vi" lang="vi">'
+                '<span class="vt" aria-hidden="true">VI</span>Cái nào?</span></p>'))
+    out.append((render_blocks(["Only English here."], ctx), "<p>Only English here.</p>"))
+    out.append((inline("[đề](https://istqb.org/a) [riêng](https://github.com/x/y)", ctx),
+                '<a href="https://istqb.org/a" rel="noopener" target="_blank">đề</a> <span class="xl">riêng</span>'))
+    xp = iq_xp(render_blocks(["> **Kinh nghiệm thực tế (không phải nội dung syllabus):** chọn recall khi bỏ sót đắt."], ctx))
+    out.append(('class="callout co-xp"' in xp and "Ngoài syllabus" in xp and "Chọn recall" in xp, True))
+    lines, qs = iq_practice(["## Luyện", ""] + q(1) + ["<details><summary>Đáp án / Answer</summary>", "", "**Đáp án: b** · K2 · FL-1.1.1",
+                                                    "", "b) đúng.", "</details>"], "x.md")
+    out.append(([(x["n"], x["ans"]) for x in qs], [(1, ["b"])]))
+    out.append((iq_tree('<p class="a">x &amp; y<br>z</p>'), [["p", {"class": "a"}, "x & y", ["br", 0], "z"]]))
+    return out
 
 
 def selftest() -> int:
@@ -2266,7 +3666,11 @@ def selftest() -> int:
     # bảo vệ trang khi đưa lên GitHub Pages: đường dẫn tương đối, JS không có API chạy chuỗi thành mã/HTML
     checks.append((absolute_refs('<a href="#x"></a><img src="assets/a.png"><script src="vendor/m.js"></script>'), []))
     checks.append((len(absolute_refs('<img src="/a.png"> file:///c http://localhost:8000')), 3))
-    checks.append((js_forbidden(JS), []))
+    checks.append((js_forbidden(page_js(None)), []))
+    checks.append((js_forbidden(page_js(IQ_DUMMY)), []))
+    # không có --istqb: JS không còn chỗ đánh dấu nào (trang giống bản trước khi có mục ISTQB)
+    checks.append((re.findall(r"/\*IQ[A-Z-]*\*/", page_js(None)), []))
+    checks += iq_selftest()
     parser = parser_selftest()
     checks += parser
     fails = [f"{got!r} != {exp!r}" for got, exp in checks if got != exp]
@@ -2274,7 +3678,8 @@ def selftest() -> int:
         print("LỖI:", line)
     n_pairs = len(contrast_pairs())
     print(f"tương phản: {n_pairs - len(bad)}/{n_pairs} cặp đạt ngưỡng WCAG AA (chữ 4,5:1, viền điều khiển 3:1; "
-          f"token, {len(TOPIC_STYLE)} chủ đề, Mermaid; cả hai chế độ); markdown, bảo vệ đường dẫn và bộ đọc mã nhập: {len(checks) - len(fails)}/{len(checks)}")
+          f"token, {len(TOPIC_STYLE)} chủ đề, khu ISTQB, Mermaid; cả hai chế độ); markdown, bảo vệ đường dẫn, bộ đọc mã nhập "
+          f"và bộ đọc đề ISTQB: {len(checks) - len(fails)}/{len(checks)}")
     return 1 if bad or fails else 0
 
 
@@ -2283,6 +3688,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--notes", default=str(DEFAULT_NOTES))
     ap.add_argument("--out", default=str(DEFAULT_NOTES / "site" / "index.html"))
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--istqb", action="append", default=[], metavar="DIR",
+                    help="gốc repo istqb-study hoặc một thư mục chứng chỉ (foundation, ct-ai, ctal-ta, ctal-tae); lặp lại được")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
@@ -2293,21 +3700,37 @@ def main(argv: list[str] | None = None) -> int:
         selftest()
         return 1
     notes = Path(a.notes).resolve()
-    page, stats, files, missing = build(notes)
-    hits = privacy_hits(page)
+    iq = None
+    if a.istqb:
+        srcs, iq_warn = iq_sources(a.istqb)
+        for w in iq_warn:
+            print(f"CẢNH BÁO: {w}")
+        if srcs:
+            iq = iq_build(srcs)
+        else:
+            print("CẢNH BÁO: --istqb không có chứng chỉ nào, trang không có mục ISTQB")
+    page, stats, files, missing = build(notes, iq)
+    every = page + (iq["html"] + "".join(iq["files"].values()) if iq else "")
+    hits = privacy_hits(every)
     if hits:
         print("LỖI: HTML chứa đường dẫn máy hoặc dữ liệu cá nhân: " + ", ".join(hits), file=sys.stderr)
         return 1
-    absr = absolute_refs(page)
+    # nội dung ISTQB có ví dụ mã (vd BASE_URL = "http://localhost:8000"): chữ trong <pre>/<code> không phải link, không tính;
+    # thuộc tính src/href và văn bản thường vẫn bị kiểm
+    absr = absolute_refs(page + (re.sub(r"<pre\b.*?</pre>|<code\b.*?</code>", "", iq["html"], flags=re.S) if iq else ""))
     if absr:  # GitHub Pages phục vụ trang dưới /<tên repo>/: mọi đường dẫn phải tương đối
         print("LỖI: HTML có đường dẫn tuyệt đối hoặc máy local: " + ", ".join(absr), file=sys.stderr)
         return 1
-    runon = runon_paras(page)
+    runon = runon_paras(page + (iq["html"] if iq else ""))
     if runon:  # SR-A-06: danh sách viết ngay sau dòng chữ phải thành <ul>/<ol>, không dính vào đoạn văn
         print(f"LỖI: {len(runon)} đoạn văn chứa danh sách bị dính, vd: " + " | ".join(runon[:3]), file=sys.stderr)
         return 1
     if page.count(REPO_URL + '"') != 1:  # quyết định: chỉ một link tới repo, nằm ở mục Giới thiệu
         print(f"LỖI: trang có {page.count(REPO_URL + chr(34))} link tới repo, cần đúng 1", file=sys.stderr)
+        return 1
+    n_iq = (page + (iq["html"] if iq else "")).count(IQ_REPO_URL + '"')
+    if n_iq != (1 if iq else 0):  # khu ISTQB được thêm đúng một link tới repo istqb-study (trang chủ ISTQB)
+        print(f"LỖI: trang có {n_iq} link tới repo istqb-study, cần {1 if iq else 0}", file=sys.stderr)
         return 1
     out = Path(a.out)
     if out.parent.exists() and out.parent.name == "site":  # dọn bản cũ để không sót ảnh đã xóa
@@ -2319,6 +3742,22 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     vend = copy_vendor(out.parent)
     out.write_bytes(page.encode("utf-8"))
+    if iq:
+        for rel, body in iq["files"].items():
+            dst = out.parent / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(body.encode("utf-8"))
+        for w in iq["warn"]:
+            print(f"CẢNH BÁO: {w}")
+        for c in iq["certs"]:
+            f = c["facts"]
+            kinds = ", ".join(f"{IQ_TYPES[k]} {sum(1 for x in c['items'] if x.kind == k)}" for k in IQ_TYPES)
+            sizes = [len(v.encode("utf-8")) for k, v in iq["files"].items() if k.startswith(f"istqb/{c['id']}/")]
+            size = f"{sum(sizes) // 1024} KB trong {len(sizes)} file, file lớn nhất {max(sizes or [0]) // 1024} KB"
+            print(f"ISTQB {c['code']}: {len(c['items'])} mục ({kinds}); {sum(x.nq for x in c['items'] if not x.exam)} câu luyện tương tác; "
+                  f"đề {f['q']} câu, đỗ {f['pass']}/{f['of']}, {f['min']} phút; dữ liệu istqb/{c['id']}/: {size}")
+            if c["en_only"]:
+                print(f"  chưa song ngữ (hiện tiếng Anh): {', '.join(x.split('/', 1)[1] for x in c['en_only'])}")
     for w in stats["path_warn"]:
         print(f"CẢNH BÁO: {w}")
     for m in missing:
