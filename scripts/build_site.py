@@ -960,6 +960,13 @@ html:not(.reading) .readprog{display:none}
 .nav,.bar button{display:inline-flex;align-items:center;gap:.35rem;font:inherit;font-size:.9rem;font-weight:600;color:var(--barfg);text-decoration:none;background:transparent;border:1.5px solid transparent;border-radius:999px;padding:.32rem .75rem;cursor:pointer}
 .nav:hover,.bar button:hover{background:var(--card)}
 .bar button{border-color:var(--ctl);background:var(--card)}
+/* nút ISTQB: hồng đậm nổi bật (chữ accfg trên nền acc, cặp này đã đo tương phản), ánh sáng quét và nhịp sáng nhẹ */
+.nav#iqnav{position:relative;overflow:hidden;color:var(--accfg);background:var(--acc);border-color:var(--acc);box-shadow:0 2px 10px color-mix(in srgb,var(--acc) 45%,transparent);transition:transform .2s,box-shadow .2s}
+.nav#iqnav:hover,.nav#iqnav:focus-visible{background:var(--acc);color:var(--accfg);transform:translateY(-1px) scale(1.04);box-shadow:0 4px 16px color-mix(in srgb,var(--acc) 60%,transparent)}
+.nav#iqnav::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.45) 50%,transparent 70%);transform:translateX(-120%)}
+@media (prefers-reduced-motion:no-preference){.nav#iqnav{animation:iqglow 2.6s ease-in-out infinite}.nav#iqnav::after{animation:iqshine 3.2s ease-in-out infinite}}
+@keyframes iqglow{0%,100%{box-shadow:0 2px 10px color-mix(in srgb,var(--acc) 40%,transparent)}50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 22%,transparent),0 4px 18px color-mix(in srgb,var(--acc) 55%,transparent)}}
+@keyframes iqshine{0%,55%{transform:translateX(-120%)}85%,100%{transform:translateX(120%)}}
 #theme .i{display:none}#theme[data-mode=auto] .m-auto,#theme[data-mode=light] .m-light,#theme[data-mode=dark] .m-dark{display:inline}
 /* khung chính */
 .wrap{max-width:78rem;margin:0 auto;padding:0 1rem;display:grid;grid-template-columns:16.5rem 1fr;gap:1.75rem}
@@ -1705,7 +1712,7 @@ def iq_css() -> str:
 CSS_IQ = r"""
 /* ISTQB: khu riêng, tím giấy chứng nhận + vàng con dấu */
 html.iq .wrap{grid-template-columns:minmax(0,1fr)}html.iq aside.filters,html.iq #home,html.iq .lesson-view{display:none!important}
-html.iq .nav#iqnav{background:var(--card);border-color:var(--iq)}
+html.iq .nav#iqnav{outline:2px solid var(--focus);outline-offset:2px}
 .iqbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1rem;margin:0 0 1rem;padding:.5rem .8rem;background:var(--iqbg);border:1px solid var(--iqline);border-radius:16px}
 .iqcrumb{font-size:.88rem;font-weight:600;color:var(--fg)}.iqcrumb a{color:var(--iq)}
 .iqlang{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem;border:0;margin:0;padding:0;min-width:0}
