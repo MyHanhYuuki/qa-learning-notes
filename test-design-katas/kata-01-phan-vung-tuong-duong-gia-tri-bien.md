@@ -82,6 +82,16 @@ Giá trị biên là giá trị nhỏ nhất và lớn nhất của một phân 
 
 Có 4 đường ranh giới giữa các vùng (0|1, 2|3, 6|7, 30|31) nhưng 8 giá trị biên: 0, 1, 2, 3, 6, 7, 30, 31. Ranh giới và giá trị biên là hai khái niệm khác nhau.
 
+```mermaid
+flowchart LR
+    P1["P1 invalid: ≤ 0<br/>biên: 0"] ---|"ranh giới 0 | 1"| P2["P2: 1 đến 2<br/>biên: 1, 2"]
+    P2 ---|"ranh giới 2 | 3"| P3["P3: 3 đến 6<br/>biên: 3, 6"]
+    P3 ---|"ranh giới 6 | 7"| P4["P4: 7 đến 30<br/>biên: 7, 30"]
+    P4 ---|"ranh giới 30 | 31"| P5["P5 invalid: ≥ 31<br/>biên: 31"]
+```
+
+*Hình: Năm phân vùng của "Số ngày thuê" trên trục số: 4 ranh giới (trên các đường nối) và 8 giá trị biên (trong các ô).*
+
 ### 4. Giá trị cần test cho BVA
 
 **BVA 2-value.** Với mỗi giá trị biên có hai coverage item: chính giá trị biên đó và giá trị gần nhất thuộc vùng kề bên.

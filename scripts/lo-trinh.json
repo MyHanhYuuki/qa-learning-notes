@@ -1,0 +1,92 @@
+{
+  "title": "Lộ trình học lên senior, giai đoạn 1",
+  "source": "Thứ tự giai đoạn 1 (P1) trong learning-curriculum.md phần 3. Chỉ liệt kê bài đã có trong repo; bài chưa viết thêm vào khi xong.",
+  "pace": "Nhịp gợi ý: 2 giờ mỗi ngày thì khoảng 3 tuần.",
+  "blocks": [
+    {
+      "id": "1a",
+      "title": "Nền móng ở góc senior",
+      "goal": "Lập luận về level, regression, defect, plan, review yêu cầu, truy vết; vị trí QA trong Agile",
+      "time": "khoảng 5 giờ",
+      "lessons": [
+        "qa-fundamentals/03-cap-do-va-loai-kiem-thu.md",
+        "qa-fundamentals/05-vong-doi-bug-severity-priority.md",
+        "qa-fundamentals/06-test-plan-strategy-tieu-chi.md",
+        "qa-fundamentals/07-static-testing-va-review.md",
+        "qa-fundamentals/08-truy-vet-va-do-phu.md",
+        "agile-testing/01-kiem-thu-trong-agile-va-devops.md",
+        "agile-testing/02-dor-dod-va-acceptance-criteria.md"
+      ]
+    },
+    {
+      "id": "1b",
+      "title": "Thiết kế test và băm case",
+      "goal": "Từ một đặc tả ra bộ test có lý do; làm hai kata băm case trọn tính năng trước khi đọc lời giải",
+      "time": "khoảng 8 giờ",
+      "lessons": [
+        "test-design-techniques/01-tu-yeu-cau-den-test-case.md",
+        "test-design-techniques/02-phan-vung-va-gia-tri-bien-nang-cao.md",
+        "test-design-techniques/03-bang-quyet-dinh-va-cay-phan-loai.md",
+        "test-design-techniques/04-chuyen-trang-thai-va-luong-nghiep-vu.md",
+        "test-design-techniques/06-ky-thuat-dua-tren-kinh-nghiem.md",
+        "test-design-techniques/08-chon-ky-thuat-va-uu-tien.md",
+        "test-design-techniques/09-thiet-ke-test-du-lieu-va-dong-thoi.md",
+        "test-design-techniques/10-chat-luong-bo-test-va-regression.md",
+        "test-design-katas/kata-06-bam-case-tinh-nang-dang-ky.md",
+        "test-design-katas/kata-07-bam-case-checkout-khuyen-mai.md",
+        "exploratory-testing/01-charter-va-sbtm.md"
+      ]
+    },
+    {
+      "id": "1c",
+      "title": "Quản lý và dẫn dắt",
+      "goal": "Ước lượng, WBS, phân việc, báo cáo, rủi ro, stakeholder, release, RCA, metric",
+      "time": "khoảng 7 giờ",
+      "lessons": [
+        "test-management/01-uoc-luong-test.md",
+        "test-management/02-lap-ke-hoach-va-wbs.md",
+        "test-management/03-phan-bo-va-quan-ly-task.md",
+        "test-management/04-theo-doi-bao-cao-va-metrics.md",
+        "test-management/05-quan-ly-rui-ro-va-van-de.md",
+        "test-management/06-lam-viec-voi-dev-po-va-stakeholder.md",
+        "test-management/07-kiem-thu-release-va-hotfix.md",
+        "quality-leadership/01-phan-tich-defect-va-rca.md",
+        "quality-leadership/02-chi-so-chat-luong.md"
+      ]
+    },
+    {
+      "id": "1d",
+      "title": "Kỹ thuật",
+      "goal": "Automation (chiến lược, framework, vận hành), API, SQL, dữ liệu test, CI/CD, hiệu năng và bảo mật ở mức senior cần",
+      "time": "khoảng 10 giờ",
+      "lessons": [
+        "test-automation/01-khi-nao-tu-dong-hoa.md",
+        "test-automation/02-kim-tu-thap-va-goc-phan-tu.md",
+        "test-automation/03-locator-page-object-va-test-flaky.md",
+        "test-automation/04-thiet-ke-framework.md",
+        "test-automation/05-automation-api.md",
+        "test-automation/06-van-hanh-bo-automation.md",
+        "api-testing/03-xac-thuc-va-phan-quyen.md",
+        "api-testing/04-thiet-ke-test-api.md",
+        "sql-for-testers/01-truy-van-cho-kiem-thu.md",
+        "sql-for-testers/02-doi-soat-va-kiem-du-lieu.md",
+        "non-functional-testing/01-hieu-nang-cho-tester.md",
+        "non-functional-testing/03-bao-mat-cho-tester.md",
+        "test-data-and-ci-cd/02-quan-ly-du-lieu-test.md",
+        "test-data-and-ci-cd/03-ci-cd-cho-qa.md"
+      ]
+    },
+    {
+      "id": "1e",
+      "title": "Ôn tập",
+      "goal": "Làm câu hỏi theo chủ đề, ghi câu sai, quay lại bài gốc",
+      "time": "khoảng 3 giờ",
+      "lessons": [
+        "review-questions/01-ky-thuat-thiet-ke-test.md",
+        "review-questions/02-quan-ly-va-lanh-dao.md",
+        "review-questions/03-automation-va-ci-cd.md",
+        "review-questions/05-tinh-huong-tong-hop.md"
+      ]
+    }
+  ]
+}

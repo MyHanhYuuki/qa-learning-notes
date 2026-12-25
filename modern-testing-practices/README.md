@@ -1,8 +1,9 @@
-# Thực hành kiểm thử hiện đại: tổng quan khái niệm
+# Thực hành kiểm thử hiện đại: danh mục tra cứu nhanh
 
-Tổng quan 56 khái niệm về kỹ thuật, công cụ và cách làm kiểm thử phần mềm đang được dùng phổ biến trong ngành hiện nay, viết ngắn để đọc lúc rảnh.
+Danh mục tra cứu nhanh 56 khái niệm về kỹ thuật, công cụ và cách làm kiểm thử phần mềm đang được dùng phổ biến. Đây là danh mục, không phải bài học: mỗi mục chỉ dài vài dòng, đủ để biết khái niệm là gì, giải quyết vấn đề gì và luyện ở đâu.
 
-- **Phạm vi**: kiến thức kiểm thử từ mức junior đến mid, chia thành 11 nhóm
+- **Vai trò**: phụ lục tra cứu cho mức junior đến mid, chia thành 11 nhóm
+- **Người đọc ở mức senior**: học theo các thư mục bài học chuyên sâu, mỗi bài có góc nhìn thực chiến và câu hỏi tình huống: [`qa-fundamentals/`](../qa-fundamentals/README.md), [`test-design-techniques/`](../test-design-techniques/README.md), [`test-design-katas/`](../test-design-katas/README.md), [`test-management/`](../test-management/README.md), [`quality-leadership/`](../quality-leadership/README.md), rồi tự kiểm bằng [`review-questions/`](../review-questions/README.md). Khi một mục trong danh mục có bài sâu tương ứng, mục đó dẫn link sang bài
 - **Cách đọc**: xem bảng tóm tắt trước, sau đó đọc từng nhóm theo nhu cầu; mỗi khái niệm đọc độc lập được
 - **Nguồn**: sự kiện có ngày tháng, luật, phiên bản chuẩn và chủ sở hữu công cụ đều dẫn link nguồn ngay tại chỗ; danh sách đầy đủ ở cuối tài liệu
 - **Nhận định**: mức phổ biến trong ngành và cấp độ kỳ vọng là đánh giá của tác giả, không phải số liệu khảo sát
@@ -10,7 +11,7 @@ Tổng quan 56 khái niệm về kỹ thuật, công cụ và cách làm kiểm 
 
 ## Cách dùng tài liệu
 
-Mỗi khái niệm có cùng một khung: **Là gì**, **Giải quyết vấn đề gì**, **Ví dụ nhỏ**, **Công cụ**, **Mức phổ biến**, **Cấp độ**, **Luyện thế nào**. Dòng **Đã làm ở đồ án** chỉ xuất hiện khi khái niệm đã được thực hành trong một đồ án của chủ repo:
+Mỗi khái niệm có cùng một khung: **Là gì**, **Giải quyết vấn đề gì**, **Ví dụ nhỏ**, **Công cụ**, **Mức phổ biến**, **Cấp độ**, **Luyện thế nào**. Dòng **Bài sâu** dẫn sang bài học chuyên sâu trong repo khi có. Dòng **Đã làm ở đồ án** chỉ xuất hiện khi khái niệm đã được áp dụng trong một đồ án thực hành của tác giả, để người đọc xem ví dụ chạy được:
 
 - `playwright-ai-qa-portfolio`: kiểm thử web và API bằng Playwright
 - `ai-chatbot-testing`: kiểm thử chatbot LLM (độ đúng, bịa thông tin, prompt injection)
@@ -127,6 +128,7 @@ Cột "Mức phổ biến trong ngành" và "Cấp độ kỳ vọng" là nhận
 - **Mức phổ biến**: Nhận định: cao; gần như mọi đội làm Agile đều áp dụng ở mức nào đó.
 - **Cấp độ**: Junior phải biết và làm được phần review yêu cầu.
 - **Luyện thế nào**: với mỗi user story, viết danh sách câu hỏi làm rõ trước khi viết test case.
+- **Bài sâu**: [qa-fundamentals Bài 02](../qa-fundamentals/02-sdlc-stlc-mo-hinh.md) (shift-left trong vòng đời phát triển).
 - **Đã làm ở đồ án**: `playwright-ai-qa-portfolio` (tiêu chí chấp nhận viết trước, bước review yêu cầu và hỏi đáp làm rõ trước khi thiết kế test case); `qa-agent-kit` đưa bước review yêu cầu (`spec-review`) thành bước đầu của pipeline.
 
 ### 3. Shift-right (kiểm thử trên production)
@@ -145,9 +147,10 @@ Cột "Mức phổ biến trong ngành" và "Cấp độ kỳ vọng" là nhận
 - **Giải quyết vấn đề gì**: không bao giờ đủ thời gian test mọi thứ; cần lý lẽ rõ ràng để chọn test gì trước, test gì ít.
 - **Ví dụ nhỏ**: thanh toán (ảnh hưởng cao, đổi thường xuyên) được test kỹ cả biên và lỗi; trang "Giới thiệu" chỉ kiểm tra hiển thị.
 - **Công cụ**: bảng tính ma trận rủi ro; công cụ quản lý test như TestRail, Xray có trường ưu tiên.
-- **Mức phổ biến**: Nhận định: cao; nằm trong giáo trình ISTQB và là cách trả lời chuẩn cho câu "không đủ thời gian thì làm sao".
+- **Mức phổ biến**: Nhận định: cao; nằm trong syllabus ISTQB CTFL và là cách tiếp cận thường dùng khi không đủ thời gian test mọi thứ.
 - **Cấp độ**: Junior biết khái niệm; Mid tự lập ma trận rủi ro cho một tính năng.
 - **Luyện thế nào**: chọn một ứng dụng quen thuộc, liệt kê 10 rủi ro, chấm điểm, rồi viết kế hoạch test theo thứ hạng.
+- **Bài sâu**: [qa-fundamentals Bài 06](../qa-fundamentals/06-test-plan-strategy-tieu-chi.md) (lập kế hoạch theo rủi ro), [test-design-techniques Bài 08](../test-design-techniques/08-chon-ky-thuat-va-uu-tien.md) (chọn kỹ thuật và ưu tiên theo rủi ro).
 
 ### 5. Exploratory testing
 
@@ -185,13 +188,14 @@ Cột "Mức phổ biến trong ngành" và "Cấp độ kỳ vọng" là nhận
 
 ### 8. Pairwise / combinatorial testing
 
-- **Là gì**: thay vì test mọi tổ hợp tham số, chọn bộ nhỏ nhất sao cho mỗi cặp giá trị của hai tham số bất kỳ xuất hiện ít nhất một lần.
+- **Là gì**: thay vì test mọi tổ hợp tham số, chọn một bộ tổ hợp sao cho mỗi cặp giá trị của hai tham số bất kỳ xuất hiện ít nhất một lần. Tiêu chí chỉ yêu cầu phủ mọi cặp, không bắt buộc bộ nhỏ nhất; công cụ sinh pairwise cố gắng cho bộ nhỏ nhưng không phải lúc nào cũng tối ưu.
 - **Giải quyết vấn đề gì**: số tổ hợp tăng theo cấp số nhân; nhiều lỗi do tương tác của hai yếu tố, ít lỗi cần ba yếu tố cùng lúc.
-- **Ví dụ nhỏ**: 3 trình duyệt x 3 hệ điều hành x 2 ngôn ngữ = 18 tổ hợp; pairwise cần khoảng 9 tổ hợp mà vẫn phủ mọi cặp.
+- **Ví dụ nhỏ**: 3 trình duyệt x 3 hệ điều hành x 2 ngôn ngữ = 18 tổ hợp; pairwise cần ít nhất 9 tổ hợp (đủ 3 × 3 cặp trình duyệt–hệ điều hành), và 9 tổ hợp là đủ để phủ mọi cặp.
 - **Công cụ**: PICT (Microsoft), allpairspy (Python), các trang sinh pairwise trực tuyến.
 - **Mức phổ biến**: Nhận định: trung bình; hay dùng ở công ty làm sản phẩm nhiều cấu hình (thiết bị, gói cước, quyền).
 - **Cấp độ**: Junior biết; Mid tự dùng công cụ sinh bộ test.
-- **Luyện thế nào**: bài tập trong thư mục [`test-design-katas/`](../test-design-katas/README.md); tự sinh bằng công cụ rồi kiểm tra bằng tay rằng mọi cặp đều có mặt.
+- **Luyện thế nào**: [Kata 04](../test-design-katas/kata-04-pairwise.md); tự sinh bằng công cụ rồi kiểm tra bằng tay rằng mọi cặp đều có mặt.
+- **Bài sâu**: [test-design-techniques Bài 05](../test-design-techniques/05-pairwise-va-to-hop.md) (pairwise, ràng buộc, khi nào pairwise không đủ; pairwise không có trong syllabus CTFL v4.0.1).
 
 ### 9. State transition testing
 
@@ -201,7 +205,8 @@ Cột "Mức phổ biến trong ngành" và "Cấp độ kỳ vọng" là nhận
 - **Công cụ**: vẽ sơ đồ bằng Mermaid, draw.io; bảng trạng thái trên bảng tính.
 - **Mức phổ biến**: Nhận định: cao; kỹ thuật thiết kế cốt lõi trong ISTQB, ứng dụng thực tế rộng.
 - **Cấp độ**: Junior.
-- **Luyện thế nào**: vẽ sơ đồ trạng thái cho luồng đơn hàng của một trang thương mại, viết bảng chuyển đổi và test cho ô "không hợp lệ".
+- **Luyện thế nào**: vẽ sơ đồ trạng thái cho luồng đơn hàng của một trang thương mại, viết bảng chuyển đổi và test cho ô "không hợp lệ"; đối chiếu với [Kata 03](../test-design-katas/kata-03-chuyen-trang-thai.md).
+- **Bài sâu**: [test-design-techniques Bài 04](../test-design-techniques/04-chuyen-trang-thai-va-luong-nghiep-vu.md) (chuyển trạng thái và luồng nghiệp vụ).
 
 ### 10. Model-based testing
 

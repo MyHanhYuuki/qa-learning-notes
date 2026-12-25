@@ -88,6 +88,20 @@ Gộp các cặp cột chỉ khác nhau ở một điều kiện mà có cùng h
 | A2 Giảm 50% | | X | | | |
 | A3 Đủ phí | | | | X | X |
 
+```mermaid
+flowchart TD
+    C1{"C1: Thành viên?"} -- "T" --> C2a{"C2: Đơn ≥ 500.000 đ?"}
+    C1 -- "F" --> C2b{"C2: Đơn ≥ 500.000 đ?"}
+    C2a -- "T" --> M1["M1: Miễn phí"]
+    C2a -- "F" --> M2["M2: Giảm 50%"]
+    C2b -- "T" --> C3{"C3: Nội thành?"}
+    C2b -- "F" --> M5["M5: Đủ phí"]
+    C3 -- "T" --> M3["M3: Miễn phí"]
+    C3 -- "F" --> M4["M4: Đủ phí"]
+```
+
+*Hình: Bảng rút gọn vẽ thành cây: C3 chỉ cần xét ở nhánh khách thường có đơn từ 500.000 đ, nên còn 5 lá ứng với 5 cột M1 đến M5.*
+
 Bảng còn 5 cột. Cách gộp không duy nhất: có thể gộp R1 với R5 (C1 = "–", C2 = T, C3 = T) thay vì R1 với R2, khi đó R2 đứng riêng. Không được gộp đồng thời cả hai, vì R1 sẽ nằm trong hai cột và các cột chồng lên nhau. Syllabus CTFL v4.0 không yêu cầu thuật toán rút gọn; điều cần kiểm là mỗi tổ hợp của bảng đầy đủ thuộc đúng một cột của bảng rút gọn.
 
 ### 4. Bộ test case

@@ -5,7 +5,7 @@ Bài luyện kiểm thử pairwise trên năm tham số cấu hình của trang 
 - **Kỹ thuật**: pairwise testing, một dạng combinatorial testing
 - **Độ khó**: trung bình
 - **Thời gian gợi ý**: 40–50 phút
-- **Lưu ý phạm vi**: syllabus CTFL v4.0 chỉ nêu Each Choice coverage cho nhiều tập phân vùng và không đi sâu vào pairwise. Pairwise được trình bày trong syllabus CTAL-TA v4.0 (mục 3.1.2 Combinatorial Testing).
+- **Lưu ý phạm vi**: pairwise không có trong syllabus CTFL v4.0.1; với nhiều tập phân vùng, CTFL chỉ nêu Each Choice coverage (mục 4.2.1). Trong hệ ISTQB, pairwise thuộc cấp Advanced: syllabus CTAL-TA v4.0, mục 3.1.2 Combinatorial Testing (repo chưa lưu bản PDF này để đối chiếu lại số mục). Bài lý thuyết tương ứng là [test-design-techniques Bài 05](../test-design-techniques/05-pairwise-va-to-hop.md).
 
 ## Đề bài
 
@@ -102,6 +102,20 @@ Kết quả mong đợi giống nhau cho mọi dòng: đặt hàng thành công,
 2. Lặp: chọn tổ hợp phủ được nhiều cặp chưa phủ nhất, thêm vào bộ test, loại các cặp vừa phủ.
 3. Dừng khi không còn cặp nào chưa phủ.
 4. Chạy lại nhiều lần với thứ tự xáo trộn khác nhau, giữ bộ nhỏ nhất.
+
+```mermaid
+flowchart TD
+    A["84 tổ hợp khả thi, 65 cặp cần phủ"] --> B["Chọn tổ hợp phủ nhiều cặp chưa phủ nhất"]
+    B --> C["Thêm vào bộ test, loại các cặp vừa phủ"]
+    C --> D{"Còn cặp chưa phủ?"}
+    D -- "Còn" --> B
+    D -- "Hết" --> E["Một bộ test"]
+    E --> F{"Đã chạy đủ số lần xáo trộn?"}
+    F -- "Chưa" --> G["Xáo thứ tự tổ hợp"] --> B
+    F -- "Rồi" --> H["Giữ bộ nhỏ nhất: 11 test"]
+```
+
+*Hình: Thuật toán tham lam dùng để sinh bộ test pairwise ở trên, theo bốn bước vừa liệt kê.*
 
 Sau đó các dòng được sắp lại theo HĐH cho dễ đọc. Kết quả greedy không phải lúc nào cũng tối ưu; ở bài này nó trùng cận dưới nên có thể khẳng định là tối ưu. Syllabus CTAL-TA v4.0 cũng ghi nhận rằng có công cụ sinh coverage item, nhưng tìm bộ test nhỏ nhất đạt pairwise coverage nói chung là bài toán khó. Trong dự án thật, có thể dùng công cụ sinh pairwise như PICT của Microsoft thay cho script tự viết.
 
